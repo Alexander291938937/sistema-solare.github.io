@@ -1,0 +1,5023 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+<meta name="description" content="Esploratore interattivo 3D del Sistema Solare in HTML puro con grafica WebGL ultra fluida, supporto Desktop, Telefono e VR Phone stereoscopico, e controllo impostazioni tramite rilevamento delle dita." />
+<meta name="theme-color" content="#03050a" />
+<title>HELIOS — Esploratore 3D del Sistema Solare</title>
+<style>
+*, *::before, *::after {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+  -webkit-tap-highlight-color: transparent;
+}
+
+:root {
+  --bg: #03050a;
+  --surface: rgba(10, 14, 22, 0.76);
+  --surface-strong: rgba(12, 17, 27, 0.9);
+  --surface-hover: rgba(255, 255, 255, 0.09);
+  --surface-subtle: rgba(255, 255, 255, 0.045);
+  --border: rgba(255, 255, 255, 0.11);
+  --border-subtle: rgba(255, 255, 255, 0.065);
+  --text: #f3f0ea;
+  --text-dim: #9aa7ba;
+  --text-muted: #6c7a8e;
+  --accent: #e6a84c;
+  --accent-soft: rgba(230, 168, 76, 0.16);
+  --cyan: #5bc5e8;
+  --cyan-soft: rgba(91, 197, 232, 0.16);
+  --ok: #4cc98a;
+  --warn: #e5934c;
+  --radius-lg: 18px;
+  --radius-md: 12px;
+  --radius-sm: 8px;
+  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  --font-mono: "SF Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+html, body {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font-sans);
+  font-size: 14px;
+  line-height: 1.45;
+  -webkit-font-smoothing: antialiased;
+  user-select: none;
+  touch-action: none;
+}
+
+#stage {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #020409;
+}
+
+#glCanvas, #fxCanvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+#glCanvas {
+  cursor: grab;
+  z-index: 1;
+}
+
+#glCanvas:active {
+  cursor: grabbing;
+}
+
+#fxCanvas {
+  pointer-events: none;
+  z-index: 6;
+}
+
+#labelsLayer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 4;
+  overflow: hidden;
+}
+
+.planet-label {
+  position: absolute;
+  top: 0;
+  left: 0;
+  pointer-events: auto;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 9px 3px 7px;
+  border-radius: 999px;
+  background: rgba(8, 12, 20, 0.62);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  color: var(--text);
+  font-size: 11.5px;
+  font-weight: 500;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+  transform: translate3d(-9999px, -9999px, 0);
+  transition: border-color 0.2s, background 0.2s, opacity 0.2s;
+  will-change: transform, opacity;
+}
+
+.planet-label:hover {
+  background: rgba(18, 25, 38, 0.88);
+  border-color: rgba(230, 168, 76, 0.55);
+}
+
+.planet-label.active {
+  border-color: rgba(230, 168, 76, 0.65);
+  background: rgba(28, 22, 14, 0.78);
+  color: #fbe5bf;
+}
+
+.planet-label .dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+/* Frosted Glass Panel Base */
+.glass {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  backdrop-filter: blur(20px) saturate(135%);
+  -webkit-backdrop-filter: blur(20px) saturate(135%);
+  box-shadow: 0 18px 46px rgba(0, 0, 0, 0.48), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+
+/* Top Bar */
+#topBar {
+  position: fixed;
+  top: calc(12px + var(--safe-top));
+  left: 14px;
+  right: 14px;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  pointer-events: none;
+}
+
+.bar-group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  pointer-events: auto;
+  min-width: 0;
+}
+
+.brand-chip {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 14px 7px 11px;
+  border-radius: 999px;
+}
+
+.brand-mark {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 36% 36%, #fff5d6 0%, #f1b652 46%, #c66a1d 100%);
+  box-shadow: 0 0 14px rgba(230, 168, 76, 0.45);
+  flex-shrink: 0;
+}
+
+.brand-text {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.15;
+}
+
+.brand-title {
+  font-size: 12.5px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--text);
+}
+
+.brand-sub {
+  font-size: 11px;
+  color: var(--text-dim);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 170px;
+}
+
+/* Mode Switcher */
+.mode-switch {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px;
+  border-radius: 999px;
+  gap: 2px;
+}
+
+.mode-btn {
+  appearance: none;
+  border: none;
+  background: transparent;
+  color: var(--text-dim);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  padding: 6px 12px;
+  border-radius: 999px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  transition: background 0.18s, color 0.18s;
+  white-space: nowrap;
+}
+
+.mode-btn:hover {
+  color: var(--text);
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.mode-btn.active {
+  background: rgba(230, 168, 76, 0.2);
+  color: #fce6c0;
+}
+
+.mode-btn svg {
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+}
+
+/* Icon & Action Buttons */
+.hud-btn {
+  appearance: none;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  color: var(--text);
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 500;
+  height: 36px;
+  padding: 0 13px;
+  border-radius: 999px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  transition: background 0.18s, border-color 0.18s, transform 0.12s, color 0.18s;
+  white-space: nowrap;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+
+.hud-btn:hover {
+  background: rgba(22, 30, 44, 0.88);
+  border-color: rgba(255, 255, 255, 0.22);
+}
+
+.hud-btn:active {
+  transform: scale(0.97);
+}
+
+.hud-btn.active {
+  background: rgba(91, 197, 232, 0.18);
+  border-color: rgba(91, 197, 232, 0.45);
+  color: #d6f4ff;
+}
+
+.hud-btn.active-gold {
+  background: rgba(230, 168, 76, 0.2);
+  border-color: rgba(230, 168, 76, 0.45);
+  color: #fde9c7;
+}
+
+.hud-btn.icon-only {
+  width: 36px;
+  padding: 0;
+}
+
+.hud-btn svg {
+  width: 15px;
+  height: 15px;
+  flex-shrink: 0;
+}
+
+.fps-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 36px;
+  padding: 0 12px;
+  border-radius: 999px;
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-dim);
+}
+
+.fps-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--ok);
+}
+
+/* Live Finger Feedback Banner */
+#fingerHud {
+  position: fixed;
+  top: calc(60px + var(--safe-top));
+  left: 50%;
+  transform: translateX(-50%) translateY(-8px);
+  z-index: 24;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 16px;
+  border-radius: 999px;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.22s, transform 0.22s;
+  max-width: calc(100vw - 28px);
+}
+
+#fingerHud.visible {
+  opacity: 1;
+  transform: translateX(-50%) translateY(0);
+}
+
+.fh-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 28px;
+  height: 28px;
+  padding: 0 8px;
+  border-radius: 999px;
+  background: var(--cyan-soft);
+  color: #9ae5ff;
+  font-family: var(--font-mono);
+  font-weight: 700;
+  font-size: 13px;
+}
+
+.fh-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 120px;
+}
+
+.fh-label {
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-dim);
+}
+
+.fh-val {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+
+.fh-bar-track {
+  width: 96px;
+  height: 5px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.12);
+  overflow: hidden;
+}
+
+.fh-bar-fill {
+  height: 100%;
+  width: 50%;
+  background: linear-gradient(90deg, var(--cyan), var(--accent));
+  border-radius: 999px;
+  transition: width 0.08s linear;
+}
+
+/* Planet Telemetry Card (Left Floating) */
+#planetCard {
+  position: fixed;
+  left: 14px;
+  top: calc(64px + var(--safe-top));
+  width: 304px;
+  max-height: calc(100vh - 165px);
+  overflow-y: auto;
+  border-radius: var(--radius-lg);
+  padding: 16px 18px;
+  z-index: 18;
+  transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.24s;
+}
+
+#planetCard.collapsed {
+  transform: translateX(-330px);
+  opacity: 0;
+  pointer-events: none;
+}
+
+.card-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.planet-type {
+  font-size: 10.5px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--accent);
+  font-weight: 600;
+  margin-bottom: 3px;
+}
+
+.planet-name {
+  font-size: 23px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  line-height: 1.1;
+}
+
+.close-mini {
+  appearance: none;
+  border: none;
+  background: var(--surface-subtle);
+  color: var(--text-dim);
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  transition: background 0.16s, color 0.16s;
+}
+
+.close-mini:hover {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+.planet-desc {
+  font-size: 12.5px;
+  color: var(--text-dim);
+  line-height: 1.52;
+  margin-bottom: 14px;
+}
+
+.telemetry-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.tele-cell {
+  background: var(--surface-subtle);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  padding: 8px 10px;
+}
+
+.tele-k {
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+  margin-bottom: 2px;
+}
+
+.tele-v {
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+
+.planet-fact {
+  font-size: 12px;
+  color: #cdd8e8;
+  padding-top: 10px;
+  border-top: 1px solid var(--border-subtle);
+  line-height: 1.48;
+}
+
+/* Reopen Card Button */
+#openInfoBtn {
+  position: fixed;
+  left: 14px;
+  top: calc(64px + var(--safe-top));
+  z-index: 17;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.2s;
+}
+
+#openInfoBtn.visible {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+/* Right Settings & Finger Control Drawer */
+#settingsDrawer {
+  position: fixed;
+  right: 14px;
+  top: calc(64px + var(--safe-top));
+  width: 342px;
+  max-width: calc(100vw - 28px);
+  max-height: calc(100vh - 156px - var(--safe-bottom));
+  border-radius: var(--radius-lg);
+  z-index: 25;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  transform: translateX(380px);
+  opacity: 0;
+  pointer-events: none;
+  transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.22s;
+}
+
+#settingsDrawer.open {
+  transform: translateX(0);
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.drawer-tabs {
+  display: flex;
+  align-items: center;
+  padding: 10px 12px 0;
+  gap: 6px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.drawer-tab {
+  appearance: none;
+  border: none;
+  background: transparent;
+  color: var(--text-dim);
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  padding: 8px 12px 10px;
+  cursor: pointer;
+  position: relative;
+  transition: color 0.18s;
+}
+
+.drawer-tab.active {
+  color: var(--text);
+}
+
+.drawer-tab.active::after {
+  content: "";
+  position: absolute;
+  left: 10px;
+  right: 10px;
+  bottom: -1px;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--accent);
+}
+
+.drawer-tabs .close-mini {
+  margin-left: auto;
+  margin-bottom: 6px;
+}
+
+.drawer-body {
+  padding: 14px 16px 16px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 13px;
+}
+
+.tab-pane {
+  display: none;
+  flex-direction: column;
+  gap: 13px;
+}
+
+.tab-pane.active {
+  display: flex;
+}
+
+.section-title {
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+  margin-top: 2px;
+}
+
+/* Setting Controls */
+.ctrl-row {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 11px;
+  border-radius: var(--radius-md);
+  background: var(--surface-subtle);
+  border: 1px solid var(--border-subtle);
+  transition: border-color 0.2s, background 0.2s;
+}
+
+.ctrl-row.finger-active {
+  border-color: rgba(230, 168, 76, 0.55);
+  background: rgba(230, 168, 76, 0.09);
+}
+
+.ctrl-row.air-hover {
+  border-color: rgba(91, 197, 232, 0.65);
+  background: rgba(91, 197, 232, 0.1);
+}
+
+.ctrl-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.ctrl-name {
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--text);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.finger-tag {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  padding: 1.5px 6px;
+  border-radius: 999px;
+  background: rgba(91, 197, 232, 0.14);
+  color: #92e1fb;
+  letter-spacing: 0.02em;
+}
+
+.ctrl-val {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--accent);
+  font-variant-numeric: tabular-nums;
+}
+
+input[type="range"] {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 5px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.14);
+  outline: none;
+  cursor: pointer;
+}
+
+input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #f8e8cc;
+  border: 2px solid var(--accent);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.45);
+  cursor: pointer;
+  transition: transform 0.12s;
+}
+
+input[type="range"]::-webkit-slider-thumb:hover {
+  transform: scale(1.12);
+}
+
+input[type="range"]::-moz-range-thumb {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #f8e8cc;
+  border: 2px solid var(--accent);
+  cursor: pointer;
+}
+
+.seg-group {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 4px;
+}
+
+.seg-group.cols-3 {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.seg-group.cols-2 {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.seg-opt {
+  appearance: none;
+  border: 1px solid var(--border-subtle);
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--text-dim);
+  font-family: inherit;
+  font-size: 11.5px;
+  font-weight: 500;
+  padding: 6px 4px;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  transition: background 0.16s, color 0.16s, border-color 0.16s;
+  text-align: center;
+}
+
+.seg-opt:hover {
+  color: var(--text);
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.seg-opt.active {
+  background: var(--accent-soft);
+  border-color: rgba(230, 168, 76, 0.48);
+  color: #fce7c3;
+}
+
+.toggle-list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 7px;
+}
+
+.toggle-btn {
+  appearance: none;
+  border: 1px solid var(--border-subtle);
+  background: var(--surface-subtle);
+  color: var(--text-dim);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  padding: 9px 10px;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  transition: all 0.16s;
+}
+
+.toggle-btn .ind {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.2);
+  flex-shrink: 0;
+  transition: background 0.16s;
+}
+
+.toggle-btn.on {
+  color: var(--text);
+  border-color: rgba(230, 168, 76, 0.36);
+  background: rgba(230, 168, 76, 0.1);
+}
+
+.toggle-btn.on .ind {
+  background: var(--accent);
+}
+
+/* Camera & Finger Preview Box */
+.cam-box {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  border-radius: var(--radius-md);
+  overflow: hidden;
+  background: #060a12;
+  border: 1px solid var(--border);
+}
+
+#camPreview {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.cam-status {
+  position: absolute;
+  left: 8px;
+  bottom: 8px;
+  right: 8px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 5px 9px;
+  border-radius: var(--radius-sm);
+  background: rgba(4, 7, 13, 0.76);
+  font-size: 11px;
+  color: var(--text-dim);
+}
+
+.cam-status strong {
+  color: #9de8ff;
+  font-family: var(--font-mono);
+}
+
+.action-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.btn-primary, .btn-secondary {
+  appearance: none;
+  border-radius: var(--radius-sm);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  padding: 8px 11px;
+  cursor: pointer;
+  flex: 1 1 auto;
+  text-align: center;
+  transition: all 0.16s;
+}
+
+.btn-primary {
+  background: var(--accent);
+  color: #140f07;
+  border: 1px solid transparent;
+}
+
+.btn-primary:hover {
+  filter: brightness(1.08);
+}
+
+.btn-secondary {
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--text);
+  border: 1px solid var(--border);
+}
+
+.btn-secondary:hover {
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.btn-secondary.active {
+  background: var(--cyan-soft);
+  border-color: rgba(91, 197, 232, 0.45);
+  color: #d6f5ff;
+}
+
+/* Virtual Finger Simulator Pad */
+.sim-pad {
+  position: relative;
+  height: 116px;
+  border-radius: var(--radius-md);
+  background: radial-gradient(circle at 50% 45%, rgba(91, 197, 232, 0.11), rgba(6, 10, 18, 0.92));
+  border: 1px solid var(--border);
+  overflow: hidden;
+  cursor: crosshair;
+  touch-action: none;
+}
+
+.sim-pad-hint {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding: 10px;
+  font-size: 11.5px;
+  color: var(--text-dim);
+  pointer-events: none;
+}
+
+.sim-dot {
+  position: absolute;
+  width: 24px;
+  height: 24px;
+  margin: -12px 0 0 -12px;
+  border-radius: 50%;
+  border: 2px solid var(--cyan);
+  background: rgba(91, 197, 232, 0.25);
+  pointer-events: none;
+  display: none;
+}
+
+.finger-num-row {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 5px;
+}
+
+.fnum-btn {
+  appearance: none;
+  border: 1px solid var(--border-subtle);
+  background: rgba(255, 255, 255, 0.045);
+  color: var(--text-dim);
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  font-weight: 600;
+  padding: 7px 0;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  transition: all 0.15s;
+}
+
+.fnum-btn.active {
+  background: var(--cyan-soft);
+  border-color: rgba(91, 197, 232, 0.55);
+  color: #dcf7ff;
+}
+
+.gesture-map {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.gmap-item {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 6px 9px;
+  border-radius: var(--radius-sm);
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid transparent;
+  font-size: 11.5px;
+  color: var(--text-dim);
+  transition: all 0.16s;
+}
+
+.gmap-item.lit {
+  background: rgba(91, 197, 232, 0.12);
+  border-color: rgba(91, 197, 232, 0.4);
+  color: var(--text);
+}
+
+.gmap-badge {
+  font-family: var(--font-mono);
+  font-weight: 700;
+  font-size: 11px;
+  min-width: 54px;
+  flex-shrink: 0;
+  white-space: nowrap;
+  text-align: center;
+  padding: 2px 6px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.07);
+  color: var(--accent);
+}
+
+/* Floating Camera PiP when drawer is closed */
+#camPip {
+  position: fixed;
+  right: 14px;
+  bottom: calc(84px + var(--safe-bottom));
+  width: 164px;
+  border-radius: var(--radius-md);
+  overflow: hidden;
+  z-index: 22;
+  display: none;
+  cursor: pointer;
+}
+
+#camPip.visible {
+  display: block;
+}
+
+#camPipCanvas {
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  display: block;
+  background: #050810;
+}
+
+.pip-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 5px 9px;
+  font-size: 11px;
+  font-family: var(--font-mono);
+  color: #a6ebff;
+  background: rgba(7, 11, 18, 0.88);
+}
+
+/* Bottom Planet Rail */
+#bottomDock {
+  position: fixed;
+  left: 14px;
+  right: 14px;
+  bottom: calc(14px + var(--safe-bottom));
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  pointer-events: none;
+}
+
+.dock-inner {
+  pointer-events: auto;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 8px;
+  border-radius: 999px;
+  max-width: 100%;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.dock-inner::-webkit-scrollbar {
+  display: none;
+}
+
+.planet-pill {
+  appearance: none;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-dim);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  padding: 6px 11px 6px 8px;
+  border-radius: 999px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  white-space: nowrap;
+  flex-shrink: 0;
+  transition: background 0.16s, color 0.16s, border-color 0.16s;
+}
+
+.planet-pill:hover {
+  background: rgba(255, 255, 255, 0.07);
+  color: var(--text);
+}
+
+.planet-pill.active {
+  background: rgba(230, 168, 76, 0.18);
+  border-color: rgba(230, 168, 76, 0.45);
+  color: #fde9c7;
+}
+
+.orb {
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  position: relative;
+}
+
+.orb.ringed::after {
+  content: "";
+  position: absolute;
+  left: -4px;
+  right: -4px;
+  top: 4px;
+  height: 5px;
+  border-radius: 50%;
+  border: 1.5px solid rgba(236, 211, 168, 0.85);
+  transform: rotate(-18deg);
+}
+
+.dock-sep {
+  width: 1px;
+  height: 20px;
+  background: var(--border);
+  margin: 0 3px;
+  flex-shrink: 0;
+}
+
+.mini-ctrl {
+  appearance: none;
+  border: none;
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--text);
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  transition: background 0.16s;
+}
+
+.mini-ctrl:hover {
+  background: rgba(255, 255, 255, 0.14);
+}
+
+.mini-ctrl.active {
+  background: rgba(230, 168, 76, 0.28);
+  color: #fde9c7;
+}
+
+.mini-ctrl svg {
+  width: 14px;
+  height: 14px;
+}
+
+/* Startup Mode Picker Modal */
+#modeModal {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 18px;
+  background: rgba(2, 4, 9, 0.56);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  transition: opacity 0.3s ease, visibility 0.3s ease;
+}
+
+#modeModal.hidden {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.modal-card {
+  width: 100%;
+  max-width: 780px;
+  border-radius: 24px;
+  padding: 28px 28px 24px;
+  background: rgba(9, 13, 21, 0.88);
+  border: 1px solid rgba(255, 255, 255, 0.13);
+  box-shadow: 0 32px 90px rgba(0, 0, 0, 0.68), inset 0 1px 0 rgba(255, 255, 255, 0.09);
+  max-height: calc(100vh - 32px);
+  overflow-y: auto;
+}
+
+.modal-eyebrow {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--accent);
+  margin-bottom: 8px;
+}
+
+.modal-card h1 {
+  font-size: clamp(24px, 3.6vw, 34px);
+  font-weight: 700;
+  letter-spacing: -0.025em;
+  line-height: 1.12;
+  color: var(--text);
+  margin-bottom: 8px;
+}
+
+.modal-sub {
+  font-size: 14px;
+  color: var(--text-dim);
+  max-width: 56ch;
+  margin-bottom: 22px;
+}
+
+.mode-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  margin-bottom: 18px;
+}
+
+.mode-choice {
+  appearance: none;
+  text-align: left;
+  font-family: inherit;
+  color: var(--text);
+  background: rgba(255, 255, 255, 0.035);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 16px;
+  padding: 18px 16px;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  position: relative;
+  transition: transform 0.18s ease, background 0.18s ease, border-color 0.18s ease;
+}
+
+.mode-choice:hover {
+  transform: translateY(-2px);
+  background: rgba(255, 255, 255, 0.075);
+  border-color: rgba(230, 168, 76, 0.5);
+}
+
+.mode-choice.recommended {
+  border-color: rgba(230, 168, 76, 0.42);
+  background: rgba(230, 168, 76, 0.07);
+}
+
+.rec-tag {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  padding: 3px 7px;
+  border-radius: 999px;
+  background: rgba(230, 168, 76, 0.2);
+  color: #fce5be;
+}
+
+.choice-icon {
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.06);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--accent);
+}
+
+.choice-icon svg {
+  width: 22px;
+  height: 22px;
+}
+
+.choice-title {
+  font-size: 16px;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+}
+
+.choice-desc {
+  font-size: 12.5px;
+  color: var(--text-dim);
+  line-height: 1.48;
+}
+
+.modal-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-top: 14px;
+  border-top: 1px solid var(--border-subtle);
+  font-size: 12px;
+  color: var(--text-dim);
+}
+
+.check-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  color: var(--text);
+  font-weight: 500;
+}
+
+.check-label input {
+  width: 16px;
+  height: 16px;
+  accent-color: var(--accent);
+}
+
+/* VR Dual-Eye Stereo HUD Overlay */
+#vrOverlay {
+  position: fixed;
+  inset: 0;
+  z-index: 15;
+  pointer-events: none;
+  display: none;
+}
+
+body.mode-vr #vrOverlay {
+  display: block;
+}
+
+.vr-divider {
+  position: absolute;
+  left: 50%;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  margin-left: -1px;
+  background: rgba(255, 255, 255, 0.18);
+}
+
+.vr-eye-hud {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 50%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  padding: 18px 16px 22px;
+}
+
+.vr-eye-hud.left { left: 0; }
+.vr-eye-hud.right { left: 50%; }
+
+.vr-eye-hud.masked {
+  box-shadow: inset 0 0 65px 24px rgba(0, 0, 0, 0.92);
+  border-radius: 36px;
+}
+
+.vr-reticle {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 14px;
+  height: 14px;
+  margin: -7px 0 0 -7px;
+  border-radius: 50%;
+  border: 1.5px solid rgba(255, 255, 255, 0.55);
+}
+
+.vr-reticle::after {
+  content: "";
+  position: absolute;
+  inset: 4px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+
+.vr-hud-pill {
+  background: rgba(6, 10, 18, 0.65);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 999px;
+  padding: 5px 12px;
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  color: var(--text);
+  font-family: var(--font-mono);
+  margin-top: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* VR Compact Top Controls */
+#vrTopBar {
+  position: fixed;
+  top: calc(10px + var(--safe-top));
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 30;
+  display: none;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 8px;
+  border-radius: 999px;
+}
+
+body.mode-vr #vrTopBar {
+  display: flex;
+}
+
+body.mode-vr #topBar,
+body.mode-vr #planetCard,
+body.mode-vr #openInfoBtn,
+body.mode-vr #bottomDock,
+body.mode-vr #labelsLayer {
+  display: none !important;
+}
+
+/* Mobile Mode Ergonomics */
+body.mode-phone #planetCard {
+  left: 12px;
+  right: 12px;
+  top: auto;
+  bottom: calc(74px + var(--safe-bottom));
+  width: auto;
+  max-height: 44vh;
+}
+
+body.mode-phone #planetCard.collapsed {
+  transform: translateY(120%);
+}
+
+body.mode-phone #openInfoBtn {
+  top: auto;
+  bottom: calc(74px + var(--safe-bottom));
+  left: 12px;
+}
+
+body.mode-phone #settingsDrawer {
+  left: 10px;
+  right: 10px;
+  top: auto;
+  bottom: calc(10px + var(--safe-bottom));
+  width: auto;
+  max-height: 76vh;
+  transform: translateY(110%);
+}
+
+body.mode-phone #settingsDrawer.open {
+  transform: translateY(0);
+}
+
+body.mode-phone .brand-sub,
+body.mode-phone .fps-pill,
+body.mode-phone .mode-btn span {
+  display: none;
+}
+
+body.mode-phone .brand-chip {
+  padding: 6px 10px;
+}
+
+/* Responsive Narrow Viewport Fallback (even if desktop mode picked on narrow window) */
+@media (max-width: 820px) {
+  .mode-grid {
+    grid-template-columns: 1fr;
+  }
+  .fps-pill {
+    display: none;
+  }
+  .brand-sub {
+    display: none;
+  }
+  .mode-btn span {
+    display: none;
+  }
+  #planetCard {
+    width: 268px;
+  }
+}
+
+@media (max-width: 600px) {
+  #topBar {
+    left: 10px;
+    right: 10px;
+  }
+  .hud-btn span.lbl {
+    display: none;
+  }
+  #planetCard {
+    left: 10px;
+    right: 10px;
+    top: auto;
+    bottom: calc(72px + var(--safe-bottom));
+    width: auto;
+    max-height: 42vh;
+  }
+  #planetCard.collapsed {
+    transform: translateY(120%);
+  }
+  #openInfoBtn {
+    top: auto;
+    bottom: calc(72px + var(--safe-bottom));
+    left: 10px;
+  }
+  #settingsDrawer {
+    left: 10px;
+    right: 10px;
+    top: auto;
+    bottom: calc(10px + var(--safe-bottom));
+    width: auto;
+    max-height: 75vh;
+    transform: translateY(110%);
+  }
+  #settingsDrawer.open {
+    transform: translateY(0);
+  }
+}
+
+/* Custom Thin Scrollbars */
+::-webkit-scrollbar { width: 5px; height: 5px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.16); border-radius: 999px; }
+
+/* Air-Cursor Reticle */
+#airCursor {
+  position: fixed;
+  left: -100px;
+  top: -100px;
+  width: 28px;
+  height: 28px;
+  margin: -14px 0 0 -14px;
+  border-radius: 50%;
+  border: 2px solid var(--cyan);
+  background: rgba(91, 197, 232, 0.16);
+  pointer-events: none;
+  z-index: 90;
+  display: none;
+  transition: transform 0.08s ease, border-color 0.15s ease;
+}
+
+#airCursor.pinching {
+  transform: scale(0.74);
+  border-color: var(--accent);
+  background: rgba(230, 168, 76, 0.35);
+}
+
+#airCursor .dwell-ring {
+  position: absolute;
+  inset: -5px;
+  width: 34px;
+  height: 34px;
+  transform: rotate(-90deg);
+}
+</style>
+</head>
+<body class="mode-desktop">
+  <div id="stage">
+    <canvas id="glCanvas" aria-label="Simulazione 3D del Sistema Solare"></canvas>
+    <div id="labelsLayer"></div>
+    <canvas id="fxCanvas"></canvas>
+  </div>
+
+  <!-- VR Stereoscopic HUD Overlay -->
+  <div id="vrOverlay">
+    <div class="vr-divider"></div>
+    <div class="vr-eye-hud left masked" id="vrEyeLeft">
+      <div class="vr-reticle"></div>
+      <div class="vr-hud-pill"><span class="vr-planet-lbl">Sistema Solare</span> · <span class="vr-finger-lbl">Dita: Pronte</span></div>
+    </div>
+    <div class="vr-eye-hud right masked" id="vrEyeRight">
+      <div class="vr-reticle"></div>
+      <div class="vr-hud-pill"><span class="vr-planet-lbl">Sistema Solare</span> · <span class="vr-finger-lbl">Dita: Pronte</span></div>
+    </div>
+  </div>
+
+  <!-- VR Compact Top Action Bar -->
+  <div id="vrTopBar" class="glass">
+    <button class="hud-btn" id="vrExitBtn" title="Esci da VR">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M19 12H5M12 19l-7-7 7-7"/></svg>
+      <span>Esci VR</span>
+    </button>
+    <button class="hud-btn icon-only" id="vrPrevBtn" title="Pianeta Precedente">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M15 18l-6-6 6-6"/></svg>
+    </button>
+    <button class="hud-btn icon-only" id="vrNextBtn" title="Pianeta Successivo">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 18l6-6-6-6"/></svg>
+    </button>
+    <button class="hud-btn" id="vrGyroBtn" title="Giroscopio VR">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 3v18M3 12h18"/></svg>
+      <span>Giro</span>
+    </button>
+    <button class="hud-btn" id="vrFingerBtn" title="Rilevamento Dita VR">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 11V6a2 2 0 0 0-4 0v4M14 10V4a2 2 0 0 0-4 0v6M10 10.5V6a2 2 0 0 0-4 0v8l-1.5-1.5a2 2 0 0 0-2.8 2.8l5 5A6 6 0 0 0 11 22h2a6 6 0 0 0 6-6v-5a2 2 0 0 0-4 0"/></svg>
+      <span>Dita</span>
+    </button>
+    <button class="hud-btn icon-only" id="vrSettingsBtn" title="Impostazioni VR">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09c-.66 0-1.25.4-1.51 1z"/></svg>
+    </button>
+    <button class="hud-btn icon-only" id="vrFsBtn" title="Schermo Intero">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/></svg>
+    </button>
+  </div>
+
+  <!-- Top Navigation Bar -->
+  <header id="topBar">
+    <div class="bar-group">
+      <div class="brand-chip glass">
+        <div class="brand-mark"></div>
+        <div class="brand-text">
+          <span class="brand-title">HELIOS</span>
+          <span class="brand-sub" id="topFocusName">Sistema Solare Completo</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="bar-group">
+      <nav class="mode-switch glass" aria-label="Modalità schermo">
+        <button class="mode-btn active" data-mode="desktop" id="btnModeDesktop">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/></svg>
+          <span>Desktop</span>
+        </button>
+        <button class="mode-btn" data-mode="phone" id="btnModePhone">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="6" y="2" width="12" height="20" rx="2"/><path d="M12 18h.01"/></svg>
+          <span>Telefono</span>
+        </button>
+        <button class="mode-btn" data-mode="vr" id="btnModeVr">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 9a3 3 0 0 1 3-3h14a3 3 0 0 1 3 3v6a3 3 0 0 1-3 3h-3.5l-2-2.5a2 2 0 0 0-3 0L8.5 18H5a3 3 0 0 1-3-3V9z"/><circle cx="8" cy="12" r="1.5"/><circle cx="16" cy="12" r="1.5"/></svg>
+          <span>VR Phone</span>
+        </button>
+      </nav>
+    </div>
+
+    <div class="bar-group">
+      <div class="fps-pill glass" id="fpsPill" title="Prestazioni motore WebGL">
+        <span class="fps-dot" id="fpsDot"></span>
+        <span id="fpsText">60 FPS · Ultra</span>
+      </div>
+      <button class="hud-btn" id="topFingerBtn" title="Controllo con le dita">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 11V6a2 2 0 0 0-4 0v4M14 10V4a2 2 0 0 0-4 0v6M10 10.5V6a2 2 0 0 0-4 0v8l-1.5-1.5a2 2 0 0 0-2.8 2.8l5 5A6 6 0 0 0 11 22h2a6 6 0 0 0 6-6v-5a2 2 0 0 0-4 0"/></svg>
+        <span class="lbl" id="topFingerLbl">Dita</span>
+      </button>
+      <button class="hud-btn" id="topSettingsBtn" title="Impostazioni">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09c-.66 0-1.25.4-1.51 1z"/></svg>
+        <span class="lbl">Impostazioni</span>
+      </button>
+      <button class="hud-btn icon-only" id="topFsBtn" title="Schermo intero">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/></svg>
+      </button>
+    </div>
+  </header>
+
+  <!-- Live Finger Action Feedback Banner -->
+  <div id="fingerHud" class="glass" role="status" aria-live="polite">
+    <span class="fh-count" id="fhCount">0</span>
+    <div class="fh-info">
+      <span class="fh-label" id="fhLabel">Rilevamento Dita</span>
+      <span class="fh-val" id="fhVal">In attesa della mano</span>
+    </div>
+    <div class="fh-bar-track"><div class="fh-bar-fill" id="fhBar"></div></div>
+  </div>
+
+  <!-- Planet Telemetry Card -->
+  <aside id="planetCard" class="glass" aria-label="Dettagli pianeta">
+    <div class="card-head">
+      <div>
+        <div class="planet-type" id="pcType">Sistema Planetario</div>
+        <h2 class="planet-name" id="pcName">Sistema Solare</h2>
+      </div>
+      <button class="close-mini" id="closeInfoBtn" title="Nascondi scheda" aria-label="Nascondi scheda">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M18 6L6 18M6 6l12 12"/></svg>
+      </button>
+    </div>
+    <p class="planet-desc" id="pcDesc"></p>
+    <div class="telemetry-grid" id="pcGrid"></div>
+    <div class="planet-fact" id="pcFact"></div>
+  </aside>
+
+  <button class="hud-btn" id="openInfoBtn" title="Mostra scheda pianeta">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></svg>
+    <span>Scheda</span>
+  </button>
+
+  <!-- Settings & Finger Detection Drawer -->
+  <aside id="settingsDrawer" class="glass" aria-label="Impostazioni e controllo dita">
+    <div class="drawer-tabs">
+      <button class="drawer-tab active" data-tab="settings" id="tabSettingsBtn">Impostazioni</button>
+      <button class="drawer-tab" data-tab="fingers" id="tabFingersBtn">Controllo Dita</button>
+      <button class="close-mini" id="closeDrawerBtn" title="Chiudi pannello" aria-label="Chiudi pannello">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M18 6L6 18M6 6l12 12"/></svg>
+      </button>
+    </div>
+
+    <div class="drawer-body">
+      <!-- TAB 1: SETTINGS -->
+      <div class="tab-pane active" id="paneSettings">
+        <div class="section-title">Simulazione &amp; Grafica</div>
+
+        <div class="ctrl-row" id="rowSpeed" data-air-slider="timeSpeed">
+          <div class="ctrl-top">
+            <span class="ctrl-name">Velocità Orbitale <span class="finger-tag">2 dita</span></span>
+            <span class="ctrl-val" id="valSpeed">1.0×</span>
+          </div>
+          <input type="range" id="rngSpeed" min="0" max="5" step="0.05" value="1" />
+        </div>
+
+        <div class="ctrl-row" id="rowAtmo" data-air-slider="atmoIntensity">
+          <div class="ctrl-top">
+            <span class="ctrl-name">Atmosfera &amp; Bagliore <span class="finger-tag">3 dita</span></span>
+            <span class="ctrl-val" id="valAtmo">100%</span>
+          </div>
+          <input type="range" id="rngAtmo" min="0" max="1.6" step="0.02" value="1" />
+        </div>
+
+        <div class="ctrl-row" id="rowScale" data-air-slider="planetScale">
+          <div class="ctrl-top">
+            <span class="ctrl-name">Scala Pianeti <span class="finger-tag">4 dita</span></span>
+            <span class="ctrl-val" id="valScale">1.0×</span>
+          </div>
+          <input type="range" id="rngScale" min="0.6" max="1.8" step="0.02" value="1" />
+        </div>
+
+        <div class="ctrl-row" id="rowExposure" data-air-slider="exposure">
+          <div class="ctrl-top">
+            <span class="ctrl-name">Esposizione Solare <span class="finger-tag">1 dito</span></span>
+            <span class="ctrl-val" id="valExposure">1.15×</span>
+          </div>
+          <input type="range" id="rngExposure" min="0.6" max="1.8" step="0.02" value="1.15" />
+        </div>
+
+        <div class="ctrl-row">
+          <div class="ctrl-top">
+            <span class="ctrl-name">Qualità Motore WebGL</span>
+            <span class="ctrl-val" id="valQuality">Auto</span>
+          </div>
+          <div class="seg-group" id="qualityGroup">
+            <button class="seg-opt active" data-q="auto">Auto</button>
+            <button class="seg-opt" data-q="eco">Eco</button>
+            <button class="seg-opt" data-q="med">Media</button>
+            <button class="seg-opt" data-q="high">Alta</button>
+            <button class="seg-opt" data-q="ultra">Ultra</button>
+          </div>
+        </div>
+
+        <div class="section-title">Elementi Cosmici</div>
+        <div class="toggle-list">
+          <button class="toggle-btn on" id="tglOrbits" data-toggle="showOrbits"><span>Orbite</span><span class="ind"></span></button>
+          <button class="toggle-btn on" id="tglLabels" data-toggle="showLabels"><span>Etichette</span><span class="ind"></span></button>
+          <button class="toggle-btn on" id="tglMoons" data-toggle="showMoons"><span>Lune &amp; Fascia</span><span class="ind"></span></button>
+          <button class="toggle-btn on" id="tglClouds" data-toggle="showClouds"><span>Nuvole &amp; Luci</span><span class="ind"></span></button>
+          <button class="toggle-btn" id="tglGyro" data-toggle="gyroEnabled"><span>Giroscopio</span><span class="ind"></span></button>
+          <button class="toggle-btn on" id="tglAutoRotate" data-toggle="autoDrift"><span>Deriva Camera</span><span class="ind"></span></button>
+        </div>
+
+        <div class="section-title">Calibrazione VR Phone</div>
+        <div class="ctrl-row" id="rowIpd" data-air-slider="vrIpd">
+          <div class="ctrl-top">
+            <span class="ctrl-name">Distanza Pupillare (IPD)</span>
+            <span class="ctrl-val" id="valIpd">64 mm</span>
+          </div>
+          <input type="range" id="rngIpd" min="52" max="76" step="1" value="64" />
+        </div>
+
+        <div class="ctrl-row" id="rowFov" data-air-slider="vrFov">
+          <div class="ctrl-top">
+            <span class="ctrl-name">Campo Visivo VR</span>
+            <span class="ctrl-val" id="valFov">84°</span>
+          </div>
+          <input type="range" id="rngFov" min="65" max="105" step="1" value="84" />
+        </div>
+
+        <div class="action-row">
+          <button class="btn-secondary active" id="btnVrMask">Maschera Lenti VR: ON</button>
+          <button class="btn-secondary" id="btnVrRecenter">Centra Vista</button>
+        </div>
+      </div>
+
+      <!-- TAB 2: FINGER DETECTION -->
+      <div class="tab-pane" id="paneFingers">
+        <div class="section-title">Sorgente Rilevamento Dita</div>
+        <div class="seg-group cols-3" id="fingerSourceGroup">
+          <button class="seg-opt active" data-src="camera">Fotocamera</button>
+          <button class="seg-opt" data-src="touch">Multi-Touch</button>
+          <button class="seg-opt" data-src="sim">Simulatore</button>
+        </div>
+
+        <div class="ctrl-row">
+          <div class="ctrl-top">
+            <span class="ctrl-name">Azione delle Dita</span>
+            <span class="ctrl-val" id="valFingerAction">Impostazioni</span>
+          </div>
+          <div class="seg-group cols-2" id="fingerActionGroup">
+            <button class="seg-opt active" data-fa="settings">Modifica Impostazioni</button>
+            <button class="seg-opt" data-fa="explore">Esplora 3D + Gesti</button>
+          </div>
+        </div>
+
+        <!-- Camera Panel -->
+        <div id="srcCameraPanel" style="display:flex; flex-direction:column; gap:10px;">
+          <div class="cam-box">
+            <canvas id="camPreview" width="320" height="240"></canvas>
+            <div class="cam-status">
+              <span id="camStateText">Fotocamera spenta</span>
+              <strong id="camFingerBadge">0 DITA</strong>
+            </div>
+          </div>
+          <div class="action-row">
+            <button class="btn-primary" id="btnCamToggle">Avvia Fotocamera</button>
+            <button class="btn-secondary" id="btnCamFacing" title="Cambia fotocamera anteriore/posteriore">Frontale</button>
+            <button class="btn-secondary" id="btnCamCalib" title="Acquisisce lo sfondo senza mano per precisione maggiore">Calibra Sfondo</button>
+          </div>
+          <div class="ctrl-row">
+            <div class="ctrl-top">
+              <span class="ctrl-name">Sensibilità Rilevamento Mano</span>
+              <span class="ctrl-val" id="valSkinSens">Media</span>
+            </div>
+            <input type="range" id="rngSkinSens" min="0.5" max="1.6" step="0.05" value="1.0" />
+          </div>
+        </div>
+
+        <!-- Multi-Touch Panel -->
+        <div id="srcTouchPanel" style="display:none; flex-direction:column; gap:10px;">
+          <div class="ctrl-row">
+            <div class="ctrl-top">
+              <span class="ctrl-name">Superficie Multi-Touch Impostazioni</span>
+              <span class="ctrl-val" id="valTouchMode">Attiva</span>
+            </div>
+            <p style="font-size:12px; color:var(--text-dim); line-height:1.45;">
+              Appoggia da <strong>1 a 5 dita</strong> direttamente sullo schermo e trascina orizzontalmente per regolare in tempo reale le impostazioni. Anche in navigazione normale, 3–5 dita controllano subito velocità, atmosfera e pianeti.
+            </p>
+          </div>
+        </div>
+
+        <!-- Virtual Simulator Panel -->
+        <div id="srcSimPanel" style="display:none; flex-direction:column; gap:10px;">
+          <div class="finger-num-row" id="simNumRow">
+            <button class="fnum-btn" data-n="0">0</button>
+            <button class="fnum-btn" data-n="1">1</button>
+            <button class="fnum-btn active" data-n="2">2</button>
+            <button class="fnum-btn" data-n="3">3</button>
+            <button class="fnum-btn" data-n="4">4</button>
+            <button class="fnum-btn" data-n="5">5</button>
+          </div>
+          <div class="sim-pad" id="simPad">
+            <div class="sim-pad-hint" id="simPadHint">
+              <strong>Trascina qui (o usa tasti 0–5)</strong>
+              <span>Sposta a sinistra/destra per regolare l'impostazione associata al numero di dita</span>
+            </div>
+            <div class="sim-dot" id="simDot"></div>
+          </div>
+        </div>
+
+        <div class="section-title">Mappa Impostazioni con le Dita</div>
+        <div class="gesture-map" id="gestureMap">
+          <div class="gmap-item" data-g="0"><span class="gmap-badge">0 dita</span><span>Pugno (tieni 0.5s): Pausa / Riprendi orbite</span></div>
+          <div class="gmap-item" data-g="1"><span class="gmap-badge">1 dito</span><span>Muovi X: Esposizione Solare · Puntatore Aria</span></div>
+          <div class="gmap-item" data-g="2"><span class="gmap-badge">2 dita</span><span>Muovi X: Velocità Orbitale (0× → 5×)</span></div>
+          <div class="gmap-item" data-g="3"><span class="gmap-badge">3 dita</span><span>Muovi X: Intensità Atmosfera &amp; Bagliore</span></div>
+          <div class="gmap-item" data-g="4"><span class="gmap-badge">4 dita</span><span>Muovi X: Scala Dimensione Pianeti</span></div>
+          <div class="gmap-item" data-g="5"><span class="gmap-badge">5 dita</span><span>Mano aperta (0.6s): Pianeta Successivo</span></div>
+        </div>
+      </div>
+    </div>
+  </aside>
+
+  <!-- Floating Camera PiP when tracking is active and drawer is closed -->
+  <div id="camPip" class="glass" title="Clicca per aprire Controllo Dita">
+    <canvas id="camPipCanvas" width="160" height="120"></canvas>
+    <div class="pip-foot">
+      <span id="pipFingers">0 DITA</span>
+      <span id="pipAction">ATTIVO</span>
+    </div>
+  </div>
+
+  <!-- Bottom Planet Rail -->
+  <nav id="bottomDock" aria-label="Navigazione pianeti">
+    <div class="dock-inner glass" id="planetRail"></div>
+  </nav>
+
+  <!-- Air Cursor -->
+  <div id="airCursor">
+    <svg class="dwell-ring" viewBox="0 0 36 36">
+      <circle cx="18" cy="18" r="15" fill="none" stroke="rgba(230,168,76,0.9)" stroke-width="2.5" stroke-dasharray="94.2" stroke-dashoffset="94.2" id="airDwellArc" />
+    </svg>
+  </div>
+
+  <!-- Startup Mode Chooser Modal -->
+  <div id="modeModal" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+    <div class="modal-card">
+      <div class="modal-eyebrow">HELIOS · Osservatorio Interattivo WebGL</div>
+      <h1 id="modalTitle">Esplora il Sistema Solare in 3D</h1>
+      <p class="modal-sub">Scegli la modalità più adatta al tuo dispositivo. Puoi cambiare modalità in qualsiasi momento dalla barra superiore e controllare le impostazioni con le dita.</p>
+      <div class="mode-grid">
+        <button class="mode-choice" data-pick="desktop" id="pickDesktop">
+          <div class="choice-icon">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/></svg>
+          </div>
+          <div class="choice-title">Desktop</div>
+          <div class="choice-desc">Visuale panoramica ad altissima definizione, controllo mouse/tastiera e rilevamento dita tramite webcam o simulatore.</div>
+        </button>
+
+        <button class="mode-choice" data-pick="phone" id="pickPhone">
+          <div class="choice-icon">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="6" y="2" width="12" height="20" rx="2.5"/><path d="M12 18h.01"/></svg>
+          </div>
+          <div class="choice-title">Telefono</div>
+          <div class="choice-desc">Interfaccia touch compatta, giroscopio opzionale e rilevamento multi-touch (1–5 dita) o fotocamera per regolare le impostazioni.</div>
+        </button>
+
+        <button class="mode-choice" data-pick="vr" id="pickVr">
+          <div class="choice-icon">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M2 9a3 3 0 0 1 3-3h14a3 3 0 0 1 3 3v6a3 3 0 0 1-3 3h-3.5l-2-2.5a2 2 0 0 0-3 0L8.5 18H5a3 3 0 0 1-3-3V9z"/><circle cx="8" cy="12" r="1.5"/><circle cx="16" cy="12" r="1.5"/></svg>
+          </div>
+          <div class="choice-title">VR Phone</div>
+          <div class="choice-desc">Vista stereoscopica Side-by-Side per visori smartphone, tracciamento testa con giroscopio e gesti mano con fotocamera posteriore.</div>
+        </button>
+      </div>
+      <div class="modal-foot">
+        <label class="check-label">
+          <input type="checkbox" id="chkStartFingers" />
+          <span>Apri subito il pannello Controllo Dita</span>
+        </label>
+        <span>Motore WebGL procedurale 60 FPS · 100% HTML puro</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- Hidden video for webcam CV -->
+  <video id="camVideo" playsinline muted style="display:none;"></video>
+
+<script>
+(() => {
+  'use strict';
+
+  /* =========================================================================
+     1. PLANETARY CATALOG (Italian Astronomical Telemetry + Visual Parameters)
+     ========================================================================= */
+  const BODIES = [
+    {
+      id: 'overview',
+      name: 'Sistema',
+      fullName: 'Sistema Solare',
+      type: 'Sistema Planetario',
+      color: '#e6a84c',
+      isOverview: true,
+      desc: 'Otto pianeti, lune ghiacciate, la fascia principale degli asteroidi e una stella nana gialla che concentra il 99,86% della massa dell’intero sistema.',
+      stats: [
+        ['Età', '4,6 Mld anni'],
+        ['Pianeti', '8 principali'],
+        ['Stella', 'Sole (G2V)'],
+        ['Estensione', '~30 UA'],
+        ['Lune note', '290+'],
+        ['Velocità galattica', '230 km/s']
+      ],
+      fact: 'Curiosità: puoi cliccare su qualsiasi pianeta nello spazio o usare 5 dita per passare automaticamente al pianeta successivo.'
+    },
+    {
+      id: 'sun',
+      name: 'Sole',
+      fullName: 'Il Sole',
+      type: 'Stella Nana Gialla (G2V)',
+      color: '#ffbe55',
+      shaderId: 0,
+      radius: 5.6,
+      orbitRadius: 0,
+      ecc: 0,
+      incl: 0,
+      orbitSpeed: 0,
+      rotSpeed: 0.08,
+      tilt: 7.25,
+      isSun: true,
+      desc: 'Una sfera incandescente di plasma di idrogeno ed elio alimentata dalla fusione nucleare nel nucleo. La sua luce impiega 8 minuti e 20 secondi per raggiungere la Terra.',
+      stats: [
+        ['Diametro', '1.392.700 km'],
+        ['Temp. superf.', '5.505 °C'],
+        ['Temp. nucleo', '15 Milioni °C'],
+        ['Massa', '333.000 Terre'],
+        ['Rotazione', '25,4 giorni'],
+        ['Gravità', '274 m/s²']
+      ],
+      fact: 'Ogni secondo il Sole converte circa 600 milioni di tonnellate di idrogeno in elio, irradiando l’energia che illumina ogni pianeta del sistema.'
+    },
+    {
+      id: 'mercury',
+      name: 'Mercurio',
+      fullName: 'Mercurio',
+      type: 'Pianeta Roccioso',
+      color: '#a89f96',
+      shaderId: 1,
+      radius: 0.62,
+      orbitRadius: 13.4,
+      ecc: 0.14,
+      incl: 4.8,
+      orbitSpeed: 1.85,
+      rotSpeed: 0.09,
+      tilt: 0.03,
+      bump: 0.9,
+      atmoColor: [0.75, 0.72, 0.68],
+      atmoStrength: 0.06,
+      desc: 'Il pianeta più piccolo e vicino al Sole, scolpito da miliardi di anni di impatti meteoritici. Privo di una vera atmosfera, oscilla tra caldo torrido e gelo estremo.',
+      stats: [
+        ['Distanza', '57,9 M km'],
+        ['Diametro', '4.879 km'],
+        ['Anno', '88 giorni'],
+        ['Temperatura', '-180 / +430 °C'],
+        ['Lune', '0'],
+        ['Gravità', '3,7 m/s²']
+      ],
+      fact: 'Un giorno solare su Mercurio (da un’alba all’altra) dura ben 176 giorni terrestri: il doppio del suo intero anno orbitale.'
+    },
+    {
+      id: 'venus',
+      name: 'Venere',
+      fullName: 'Venere',
+      type: 'Pianeta Roccioso',
+      color: '#e2bd7b',
+      shaderId: 2,
+      radius: 1.04,
+      orbitRadius: 18.4,
+      ecc: 0.01,
+      incl: 2.3,
+      orbitSpeed: 1.18,
+      rotSpeed: -0.05,
+      tilt: 177.4,
+      bump: 0.25,
+      atmoColor: [0.96, 0.78, 0.45],
+      atmoStrength: 0.85,
+      desc: 'Avvolto da una densissima coltre di nuvole di acido solforico e anidride carbonica, Venere è il pianeta più caldo del Sistema Solare per via del suo effetto serra estremo.',
+      stats: [
+        ['Distanza', '108,2 M km'],
+        ['Diametro', '12.104 km'],
+        ['Anno', '225 giorni'],
+        ['Temperatura', '+465 °C'],
+        ['Lune', '0'],
+        ['Gravità', '8,87 m/s²']
+      ],
+      fact: 'Venere ruota in senso retrogrado rispetto a quasi tutti gli altri pianeti: sulla sua superficie il Sole sorgerebbe a ovest e tramonterebbe a est.'
+    },
+    {
+      id: 'earth',
+      name: 'Terra',
+      fullName: 'Terra',
+      type: 'Pianeta Roccioso Oceanico',
+      color: '#4c9ce8',
+      shaderId: 3,
+      radius: 1.16,
+      orbitRadius: 24.8,
+      ecc: 0.016,
+      incl: 0.0,
+      orbitSpeed: 0.78,
+      rotSpeed: 0.46,
+      tilt: 23.44,
+      bump: 0.65,
+      hasClouds: true,
+      hasNightLights: true,
+      atmoColor: [0.28, 0.64, 1.0],
+      atmoStrength: 1.05,
+      moons: [
+        { name: 'Luna', radius: 0.28, dist: 2.75, speed: 3.1, color: [0.76, 0.75, 0.72], shaderId: 9, incl: 5.1 }
+      ],
+      desc: 'L’unico mondo conosciuto con oceani liquidi stabili, tettonica attiva e biosfera. Ruota con nuvole in movimento e luci urbane visibili sul lato notturno.',
+      stats: [
+        ['Distanza', '149,6 M km'],
+        ['Diametro', '12.742 km'],
+        ['Anno', '365,25 giorni'],
+        ['Temperatura', '+15 °C (media)'],
+        ['Lune', '1 (Luna)'],
+        ['Gravità', '9,81 m/s²']
+      ],
+      fact: 'Prova a ruotare dietro il lato notturno della Terra per osservare le luci delle città continentali e il bagliore azzurro dell’atmosfera lungo il terminatore.'
+    },
+    {
+      id: 'mars',
+      name: 'Marte',
+      fullName: 'Marte',
+      type: 'Pianeta Roccioso',
+      color: '#d46a43',
+      shaderId: 4,
+      radius: 0.82,
+      orbitRadius: 31.6,
+      ecc: 0.07,
+      incl: 1.85,
+      orbitSpeed: 0.52,
+      rotSpeed: 0.44,
+      tilt: 25.19,
+      bump: 0.85,
+      atmoColor: [0.92, 0.49, 0.3],
+      atmoStrength: 0.45,
+      moons: [
+        { name: 'Phobos', radius: 0.13, dist: 1.65, speed: 5.4, color: [0.58, 0.52, 0.48], shaderId: 9, incl: 1.2 }
+      ],
+      desc: 'Il Pianeta Rosso deve la sua tinta agli ossidi di ferro che ricoprono deserti, canyon giganteschi e il vulcano Olympus Mons, alto quasi tre volte l’Everest.',
+      stats: [
+        ['Distanza', '227,9 M km'],
+        ['Diametro', '6.779 km'],
+        ['Anno', '687 giorni'],
+        ['Temperatura', '-63 °C (media)'],
+        ['Lune', '2 (Phobos, Deimos)'],
+        ['Gravità', '3,72 m/s²']
+      ],
+      fact: 'Le calotte polari marziane sono composte da ghiaccio d’acqua ricoperto da uno strato stagionale di anidride carbonica ghiacciata (ghiaccio secco).'
+    },
+    {
+      id: 'jupiter',
+      name: 'Giove',
+      fullName: 'Giove',
+      type: 'Gigante Gassoso',
+      color: '#d8a678',
+      shaderId: 5,
+      radius: 3.05,
+      orbitRadius: 48.5,
+      ecc: 0.04,
+      incl: 1.3,
+      orbitSpeed: 0.23,
+      rotSpeed: 0.85,
+      tilt: 3.13,
+      bump: 0.18,
+      atmoColor: [0.88, 0.74, 0.56],
+      atmoStrength: 0.5,
+      moons: [
+        { name: 'Io', radius: 0.21, dist: 4.35, speed: 4.2, color: [0.92, 0.82, 0.36], shaderId: 10, incl: 0.4 },
+        { name: 'Europa', radius: 0.19, dist: 5.25, speed: 3.0, color: [0.82, 0.86, 0.90], shaderId: 11, incl: 0.8 },
+        { name: 'Ganimede', radius: 0.29, dist: 6.45, speed: 2.1, color: [0.68, 0.65, 0.60], shaderId: 9, incl: 1.1 },
+        { name: 'Callisto', radius: 0.25, dist: 7.75, speed: 1.45, color: [0.50, 0.47, 0.44], shaderId: 9, incl: 1.6 }
+      ],
+      desc: 'Il colosso del Sistema Solare: la sua massa supera il doppio di tutti gli altri pianeti messi insieme. Solcato da bande di ammoniaca e dalla tempesta secolare della Grande Macchia Rossa.',
+      stats: [
+        ['Distanza', '778,5 M km'],
+        ['Diametro', '139.820 km'],
+        ['Anno', '11,86 anni'],
+        ['Temperatura', '-110 °C'],
+        ['Lune', '95 (4 Galileiane)'],
+        ['Gravità', '24,79 m/s²']
+      ],
+      fact: 'Nonostante le dimensioni immense, Giove compie una rotazione completa sul proprio asse in meno di 10 ore: è il pianeta più veloce a ruotare.'
+    },
+    {
+      id: 'saturn',
+      name: 'Saturno',
+      fullName: 'Saturno',
+      type: 'Gigante Gassoso ad Anelli',
+      color: '#e5cc99',
+      shaderId: 6,
+      radius: 2.6,
+      orbitRadius: 67.0,
+      ecc: 0.045,
+      incl: 2.48,
+      orbitSpeed: 0.14,
+      rotSpeed: 0.76,
+      tilt: 26.73,
+      bump: 0.12,
+      atmoColor: [0.92, 0.82, 0.62],
+      atmoStrength: 0.48,
+      rings: { inner: 1.32, outer: 2.45, style: 0 },
+      moons: [
+        { name: 'Titano', radius: 0.31, dist: 7.4, speed: 1.7, color: [0.88, 0.68, 0.36], shaderId: 10, incl: 1.5 }
+      ],
+      desc: 'Celebre per il suo spettacolare sistema di anelli di ghiaccio e roccia larghi centinaia di migliaia di chilometri ma spessi spesso appena poche decine di metri.',
+      stats: [
+        ['Distanza', '1,43 Mld km'],
+        ['Diametro', '116.460 km'],
+        ['Anno', '29,45 anni'],
+        ['Temperatura', '-140 °C'],
+        ['Lune', '146 (Titano)'],
+        ['Gravità', '10,44 m/s²']
+      ],
+      fact: 'Osserva l’ombra curva che Saturno proietta in tempo reale sugli anelli posteriori e l’ombra sottile degli anelli sulle sue nubi dorate.'
+    },
+    {
+      id: 'uranus',
+      name: 'Urano',
+      fullName: 'Urano',
+      type: 'Gigante Ghiacciato',
+      color: '#7ed5df',
+      shaderId: 7,
+      radius: 1.72,
+      orbitRadius: 85.0,
+      ecc: 0.035,
+      incl: 0.77,
+      orbitSpeed: 0.082,
+      rotSpeed: -0.55,
+      tilt: 97.77,
+      bump: 0.08,
+      atmoColor: [0.48, 0.86, 0.92],
+      atmoStrength: 0.68,
+      rings: { inner: 1.48, outer: 1.92, style: 1 },
+      desc: 'Un gigante ghiacciato di acqua, ammoniaca e metano dall’inconfondibile tinta acquamarina. È inclinato di quasi 98°, tanto da sembrare rotolare lungo la sua orbita.',
+      stats: [
+        ['Distanza', '2,87 Mld km'],
+        ['Diametro', '50.724 km'],
+        ['Anno', '84 anni'],
+        ['Temperatura', '-195 °C'],
+        ['Lune', '28'],
+        ['Gravità', '8,69 m/s²']
+      ],
+      fact: 'A causa della sua inclinazione estrema di 97,8°, ciascun polo di Urano resta esposto alla luce solare continua per 42 anni e poi al buio per altri 42 anni.'
+    },
+    {
+      id: 'neptune',
+      name: 'Nettuno',
+      fullName: 'Nettuno',
+      type: 'Gigante Ghiacciato',
+      color: '#4674e6',
+      shaderId: 8,
+      radius: 1.66,
+      orbitRadius: 101.0,
+      ecc: 0.01,
+      incl: 1.77,
+      orbitSpeed: 0.052,
+      rotSpeed: 0.58,
+      tilt: 28.32,
+      bump: 0.14,
+      atmoColor: [0.26, 0.52, 0.98],
+      atmoStrength: 0.82,
+      moons: [
+        { name: 'Tritone', radius: 0.24, dist: 3.9, speed: -2.4, color: [0.78, 0.76, 0.80], shaderId: 11, incl: 22.0 }
+      ],
+      desc: 'Il pianeta più lontano dal Sole, spazzato dai venti supersonici più veloci del Sistema Solare (oltre 2.100 km/h) tra bande di metano blu intenso e nubi cirriformi bianche.',
+      stats: [
+        ['Distanza', '4,50 Mld km'],
+        ['Diametro', '49.244 km'],
+        ['Anno', '164,8 anni'],
+        ['Temperatura', '-200 °C'],
+        ['Lune', '16 (Tritone)'],
+        ['Gravità', '11,15 m/s²']
+      ],
+      fact: 'Nettuno è stato il primo pianeta scoperto grazie alla matematica prima ancora di essere osservato al telescopio, prevedendone l’attrazione gravitazionale su Urano.'
+    }
+  ];
+
+  const PLANETS = BODIES.filter(b => !b.isOverview);
+
+  /* =========================================================================
+     2. GLOBAL APPLICATION STATE
+     ========================================================================= */
+  const isMobileDevice = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent) ||
+    (window.innerWidth <= 768 && ('ontouchstart' in window || navigator.maxTouchPoints > 0));
+
+  const state = {
+    mode: isMobileDevice ? 'phone' : 'desktop', // 'desktop' | 'phone' | 'vr'
+    focusId: 'overview',
+    paused: false,
+    simTime: 12.2,
+    timeSpeed: 1.0,
+    atmoIntensity: 1.0,
+    planetScale: 1.0,
+    exposure: 1.15,
+    qualityPreset: 'auto', // 'auto' | 'eco' | 'med' | 'high' | 'ultra'
+    activeQuality: isMobileDevice ? 'high' : 'ultra',
+    showOrbits: true,
+    showLabels: true,
+    showMoons: true,
+    showClouds: true,
+    gyroEnabled: false,
+    autoDrift: true,
+    vrIpd: 64,
+    vrFov: 84,
+    vrMask: true,
+    infoOpen: !isMobileDevice,
+    drawerOpen: false,
+    drawerTab: 'settings',
+    // Finger detection state
+    fingerSource: isMobileDevice ? 'touch' : 'camera', // 'camera' | 'touch' | 'sim'
+    fingerAction: 'settings', // 'settings' | 'explore'
+    fingerEnabled: false,
+    skinSens: 1.0,
+    camFacing: 'user', // 'user' | 'environment'
+    camActive: false,
+    detectedFingers: 0,
+    handDetected: false,
+    handX: 0.5,
+    handY: 0.5,
+    pinchRatio: 1.0,
+    airCursorActive: false,
+    // Gyro offsets
+    gyroYaw: 0,
+    gyroPitch: 0,
+    gyroBaseAlpha: null,
+    gyroBaseBeta: null,
+    // Dynamic planet world positions
+    positions: {}
+  };
+
+  /* =========================================================================
+     3. MINIMAL ZERO-ALLOCATION 3D MATH UTILITIES
+     ========================================================================= */
+  const DEG = Math.PI / 180;
+  const clamp = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v);
+  const lerp = (a, b, t) => a + (b - a) * t;
+
+  function mat4Identity(out) {
+    out[0]=1; out[1]=0; out[2]=0; out[3]=0;
+    out[4]=0; out[5]=1; out[6]=0; out[7]=0;
+    out[8]=0; out[9]=0; out[10]=1; out[11]=0;
+    out[12]=0; out[13]=0; out[14]=0; out[15]=1;
+    return out;
+  }
+
+  function mat4PerspectiveOffAxis(out, fovYRad, aspect, near, far, eyeShiftX) {
+    const top = near * Math.tan(fovYRad * 0.5);
+    const bottom = -top;
+    const right = top * aspect - eyeShiftX;
+    const left = -top * aspect - eyeShiftX;
+    const rl = right - left;
+    const tb = top - bottom;
+    const fn = far - near;
+    out[0] = (2 * near) / rl; out[1] = 0; out[2] = 0; out[3] = 0;
+    out[4] = 0; out[5] = (2 * near) / tb; out[6] = 0; out[7] = 0;
+    out[8] = (right + left) / rl; out[9] = (top + bottom) / tb; out[10] = -(far + near) / fn; out[11] = -1;
+    out[12] = 0; out[13] = 0; out[14] = -(2 * far * near) / fn; out[15] = 0;
+    return out;
+  }
+
+  function mat4LookAt(out, eye, target, up) {
+    let zx = eye[0] - target[0], zy = eye[1] - target[1], zz = eye[2] - target[2];
+    let len = Math.hypot(zx, zy, zz) || 1;
+    zx /= len; zy /= len; zz /= len;
+
+    let xx = up[1] * zz - up[2] * zy;
+    let xy = up[2] * zx - up[0] * zz;
+    let xz = up[0] * zy - up[1] * zx;
+    len = Math.hypot(xx, xy, xz);
+    if (len < 1e-6) { xx = 1; xy = 0; xz = 0; } else { xx /= len; xy /= len; xz /= len; }
+
+    const yx = zy * xz - zz * xy;
+    const yy = zz * xx - zx * xz;
+    const yz = zx * xy - zy * xx;
+
+    out[0] = xx; out[1] = yx; out[2] = zx; out[3] = 0;
+    out[4] = xy; out[5] = yy; out[6] = zy; out[7] = 0;
+    out[8] = xz; out[9] = yz; out[10] = zz; out[11] = 0;
+    out[12] = -(xx * eye[0] + xy * eye[1] + xz * eye[2]);
+    out[13] = -(yx * eye[0] + yy * eye[1] + yz * eye[2]);
+    out[14] = -(zx * eye[0] + zy * eye[1] + zz * eye[2]);
+    out[15] = 1;
+    return out;
+  }
+
+  function mat4Mul(out, a, b) {
+    for (let c = 0; c < 4; c++) {
+      const c4 = c * 4;
+      const b0 = b[c4], b1 = b[c4 + 1], b2 = b[c4 + 2], b3 = b[c4 + 3];
+      out[c4]     = a[0] * b0 + a[4] * b1 + a[8]  * b2 + a[12] * b3;
+      out[c4 + 1] = a[1] * b0 + a[5] * b1 + a[9]  * b2 + a[13] * b3;
+      out[c4 + 2] = a[2] * b0 + a[6] * b1 + a[10] * b2 + a[14] * b3;
+      out[c4 + 3] = a[3] * b0 + a[7] * b1 + a[11] * b2 + a[15] * b3;
+    }
+    return out;
+  }
+
+  // Model matrix = Translate(pos) * RotZ(tilt) * RotY(rot) * Scale(s)
+  function mat4ComposePlanet(out, px, py, pz, tiltRad, rotRad, s) {
+    const cz = Math.cos(tiltRad), sz = Math.sin(tiltRad);
+    const cy = Math.cos(rotRad),  sy = Math.sin(rotRad);
+    // R = Rz * Ry
+    // col0 = R * (s,0,0)
+    out[0]  = cz * cy * s;
+    out[1]  = sz * cy * s;
+    out[2]  = -sy * s;
+    out[3]  = 0;
+    // col1 = R * (0,s,0)
+    out[4]  = -sz * s;
+    out[5]  = cz * s;
+    out[6]  = 0;
+    out[7]  = 0;
+    // col2 = R * (0,0,s)
+    out[8]  = cz * sy * s;
+    out[9]  = sz * sy * s;
+    out[10] = cy * s;
+    out[11] = 0;
+    // col3 = pos
+    out[12] = px;
+    out[13] = py;
+    out[14] = pz;
+    out[15] = 1;
+    return out;
+  }
+
+  // Transform a world direction vector into planet local space using transpose of Rz * Ry
+  function worldDirToPlanetLocal(out, dx, dy, dz, tiltRad, rotRad) {
+    const cz = Math.cos(tiltRad), sz = Math.sin(tiltRad);
+    const cy = Math.cos(rotRad),  sy = Math.sin(rotRad);
+    // First apply Rz^T
+    const tx =  cz * dx + sz * dy;
+    const ty = -sz * dx + cz * dy;
+    const tz =  dz;
+    // Then apply Ry^T
+    out[0] = cy * tx - sy * tz;
+    out[1] = ty;
+    out[2] = sy * tx + cy * tz;
+    return out;
+  }
+
+  function projectPoint(out, x, y, z, vp, w, h) {
+    const cx = vp[0] * x + vp[4] * y + vp[8]  * z + vp[12];
+    const cy = vp[1] * x + vp[5] * y + vp[9]  * z + vp[13];
+    const cw = vp[3] * x + vp[7] * y + vp[11] * z + vp[15];
+    if (cw <= 0.1) { out[2] = -1; return out; }
+    out[0] = (cx / cw * 0.5 + 0.5) * w;
+    out[1] = (1.0 - (cy / cw * 0.5 + 0.5)) * h;
+    out[2] = cw;
+    return out;
+  }
+
+  /* =========================================================================
+     4. CAMERA CONTROLLER (Smooth Inertial Orbit + Fly-To + VR Head Tracking)
+     ========================================================================= */
+  const cam = {
+    yaw: 0.86,
+    pitch: 0.48,
+    dist: 118,
+    targetYaw: 0.86,
+    targetPitch: 0.48,
+    targetDist: 118,
+    focusPos: new Float32Array([0, 0, 0]),
+    desiredFocus: new Float32Array([0, 0, 0]),
+    eye: new Float32Array([0, 40, 100]),
+    eyeL: new Float32Array(3),
+    eyeR: new Float32Array(3),
+    right: new Float32Array([1, 0, 0]),
+    up: new Float32Array([0, 1, 0]),
+    proj: new Float32Array(16),
+    view: new Float32Array(16),
+    vp: new Float32Array(16)
+  };
+
+  /* =========================================================================
+     5. PURE WEBGL1 ENGINE + GPU PROCEDURAL TEXTURE BAKER
+     ========================================================================= */
+  const glCanvas = document.getElementById('glCanvas');
+  const gl = glCanvas.getContext('webgl', {
+    antialias: true,
+    alpha: false,
+    powerPreference: 'high-performance',
+    preserveDrawingBuffer: false
+  }) || glCanvas.getContext('experimental-webgl');
+
+  if (!gl) {
+    document.body.innerHTML = '<div style="padding:40px;color:#fff;font-family:sans-serif;text-align:center;"><h2>WebGL non disponibile</h2><p>Questo browser non supporta WebGL. Aggiorna il browser o abilita l’accelerazione hardware.</p></div>';
+    return;
+  }
+
+  const QUALITY_CONFIGS = {
+    eco:   { label: 'Eco',   dpr: 1.0,  lat: 24, lon: 36, stars: 1800, asteroids: 600,  texW: 512,  texH: 256, bump: 0.0 },
+    med:   { label: 'Media', dpr: 1.35, lat: 32, lon: 48, stars: 3400, asteroids: 1200, texW: 512,  texH: 256, bump: 0.7 },
+    high:  { label: 'Alta',  dpr: 1.7,  lat: 40, lon: 64, stars: 5200, asteroids: 1800, texW: 1024, texH: 512, bump: 1.0 },
+    ultra: { label: 'Ultra', dpr: 2.0,  lat: 48, lon: 80, stars: 7200, asteroids: 2400, texW: 1024, texH: 512, bump: 1.15 }
+  };
+
+  // Detect software renderer to prevent sluggish startup
+  let isSoftwareGL = false;
+  try {
+    const dbg = gl.getExtension('WEBGL_debug_renderer_info');
+    if (dbg) {
+      const rStr = String(gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) || '');
+      if (/SwiftShader|llvmpipe|Software|Mesa OffScreen/i.test(rStr)) isSoftwareGL = true;
+    }
+  } catch (_) {}
+
+  if (isSoftwareGL) {
+    state.activeQuality = 'med';
+  }
+
+  function compileShader(type, src) {
+    const s = gl.createShader(type);
+    gl.shaderSource(s, src);
+    gl.compileShader(s);
+    if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) {
+      console.error('Shader error:', gl.getShaderInfoLog(s));
+      gl.deleteShader(s);
+      return null;
+    }
+    return s;
+  }
+
+  function createProgram(vsSrc, fsSrc) {
+    const vs = compileShader(gl.VERTEX_SHADER, vsSrc);
+    const fs = compileShader(gl.FRAGMENT_SHADER, fsSrc);
+    const p = gl.createProgram();
+    gl.attachShader(p, vs);
+    gl.attachShader(p, fs);
+    gl.linkProgram(p);
+    if (!gl.getProgramParameter(p, gl.LINK_STATUS)) {
+      console.error('Program link error:', gl.getProgramInfoLog(p));
+      return null;
+    }
+    gl.deleteShader(vs);
+    gl.deleteShader(fs);
+    return p;
+  }
+
+  // --- Shared GLSL 3D Simplex Noise Library (Used ONLY during fast startup baking + lightweight Sun plasma) ---
+  const GLSL_NOISE = `
+    vec4 permute(vec4 x) { return mod(((x * 34.0) + 1.0) * x, 289.0); }
+    vec4 taylorInvSqrt(vec4 r) { return 1.79284291400159 - 0.85373472095314 * r; }
+
+    float snoise(vec3 v) {
+      const vec2 C = vec2(1.0 / 6.0, 1.0 / 3.0);
+      const vec4 D = vec4(0.0, 0.5, 1.0, 2.0);
+      vec3 i  = floor(v + dot(v, C.yyy));
+      vec3 x0 = v - i + dot(i, C.xxx);
+      vec3 g = step(x0.yzx, x0.xyz);
+      vec3 l = 1.0 - g;
+      vec3 i1 = min(g.xyz, l.zxy);
+      vec3 i2 = max(g.xyz, l.zxy);
+      vec3 x1 = x0 - i1 + C.xxx;
+      vec3 x2 = x0 - i2 + C.yyy;
+      vec3 x3 = x0 - D.yyy;
+      i = mod(i, 289.0);
+      vec4 p = permute(permute(permute(
+                i.z + vec4(0.0, i1.z, i2.z, 1.0))
+              + i.y + vec4(0.0, i1.y, i2.y, 1.0))
+              + i.x + vec4(0.0, i1.x, i2.x, 1.0));
+      float n_ = 1.0 / 7.0;
+      vec3 ns = n_ * D.wyz - D.xzx;
+      vec4 j = p - 49.0 * floor(p * ns.z * ns.z);
+      vec4 x_ = floor(j * ns.z);
+      vec4 y_ = floor(j - 7.0 * x_);
+      vec4 x = x_ * ns.x + ns.yyyy;
+      vec4 y = y_ * ns.x + ns.yyyy;
+      vec4 h = 1.0 - abs(x) - abs(y);
+      vec4 b0 = vec4(x.xy, y.xy);
+      vec4 b1 = vec4(x.zw, y.zw);
+      vec4 s0 = floor(b0) * 2.0 + 1.0;
+      vec4 s1 = floor(b1) * 2.0 + 1.0;
+      vec4 sh = -step(h, vec4(0.0));
+      vec4 a0 = b0.xzyw + s0.xzyw * sh.xxyy;
+      vec4 a1 = b1.xzyw + s1.xzyw * sh.zzww;
+      vec3 p0 = vec3(a0.xy, h.x);
+      vec3 p1 = vec3(a0.zw, h.y);
+      vec3 p2 = vec3(a1.xy, h.z);
+      vec3 p3 = vec3(a1.zw, h.w);
+      vec4 norm = taylorInvSqrt(vec4(dot(p0,p0), dot(p1,p1), dot(p2,p2), dot(p3,p3)));
+      p0 *= norm.x; p1 *= norm.y; p2 *= norm.z; p3 *= norm.w;
+      vec4 m = max(0.6 - vec4(dot(x0,x0), dot(x1,x1), dot(x2,x2), dot(x3,x3)), 0.0);
+      m = m * m;
+      return 42.0 * dot(m * m, vec4(dot(p0,x0), dot(p1,x1), dot(p2,x2), dot(p3,x3)));
+    }
+
+    float fbm5(vec3 p) {
+      float v = 0.0;
+      float a = 0.5;
+      for (int i = 0; i < 5; i++) {
+        v += a * snoise(p);
+        p = p * 2.04 + vec3(13.7, -7.3, 5.1);
+        a *= 0.5;
+      }
+      return v;
+    }
+
+    float fbm3(vec3 p) {
+      float v = 0.0;
+      float a = 0.55;
+      for (int i = 0; i < 3; i++) {
+        v += a * snoise(p);
+        p = p * 2.1 + vec3(4.1, -9.2, 2.7);
+        a *= 0.48;
+      }
+      return v;
+    }
+
+    float ridged(vec3 p) {
+      float v = 0.0;
+      float a = 0.5;
+      for (int i = 0; i < 4; i++) {
+        float n = 1.0 - abs(snoise(p));
+        v += a * n * n;
+        p = p * 2.12 + vec3(6.3, 11.4, -4.8);
+        a *= 0.5;
+      }
+      return v;
+    }
+  `;
+
+  // --- PROGRAM 1: GPU Procedural Equirectangular Texture Baker ---
+  const progBake = createProgram(
+    `attribute vec2 aPos;
+     varying vec2 vUv;
+     void main() {
+       vUv = aPos * 0.5 + 0.5;
+       gl_Position = vec4(aPos, 0.0, 1.0);
+     }`,
+    `precision highp float;
+     varying vec2 vUv;
+     uniform int uPlanetId;
+     ${GLSL_NOISE}
+
+     float craterLayer(vec3 p, float scale) {
+       vec3 q = p * scale;
+       vec3 f = floor(q);
+       float best = 1.0;
+       for (int x = -1; x <= 1; x++) {
+         for (int y = -1; y <= 1; y++) {
+           for (int z = -1; z <= 1; z++) {
+             vec3 g = f + vec3(float(x), float(y), float(z));
+             vec3 h = fract(sin(vec3(
+               dot(g, vec3(127.1, 311.7, 74.7)),
+               dot(g, vec3(269.5, 183.3, 246.1)),
+               dot(g, vec3(113.5, 271.9, 124.6))
+             )) * 43758.5453);
+             float d = length(g + h - q);
+             best = min(best, d);
+           }
+         }
+       }
+       float bowl = smoothstep(0.14, 0.44, best);
+       float rim = smoothstep(0.32, 0.46, best) * (1.0 - smoothstep(0.46, 0.62, best));
+       return bowl * 0.72 + rim * 0.42;
+     }
+
+     void main() {
+       float lon = (vUv.x - 0.5) * 6.28318530718;
+       float lat = (vUv.y - 0.5) * 3.14159265359;
+       vec3 d = vec3(cos(lat) * cos(lon), sin(lat), cos(lat) * sin(lon));
+       vec3 col = vec3(0.5);
+       float alpha = 0.5;
+
+       if (uPlanetId == 1) {
+         // Mercury: cratered grey-ochre regolith
+         float base = fbm5(d * 3.2) * 0.5 + 0.5;
+         float c1 = craterLayer(d, 5.5);
+         float c2 = craterLayer(d + 2.3, 12.0);
+         float h = clamp(base * 0.48 + c1 * 0.36 + c2 * 0.22, 0.0, 1.0);
+         vec3 darkReg = vec3(0.30, 0.28, 0.26);
+         vec3 midReg  = vec3(0.54, 0.50, 0.46);
+         vec3 rayReg  = vec3(0.76, 0.72, 0.66);
+         col = mix(darkReg, midReg, smoothstep(0.22, 0.68, h));
+         col = mix(col, rayReg, smoothstep(0.72, 0.96, h));
+         alpha = h;
+       } else if (uPlanetId == 2) {
+         // Venus: dense swirling golden sulfuric clouds
+         vec3 warp = vec3(fbm3(d * 2.5 + 1.4), fbm3(d * 2.5 - 3.1), fbm3(d * 2.5 + 5.7));
+         float bands = sin(lat * 7.5 + warp.x * 3.2) * 0.5 + 0.5;
+         float swirl = fbm5(d * 3.2 + warp * 1.15) * 0.5 + 0.5;
+         float v = clamp(mix(bands, swirl, 0.58), 0.0, 1.0);
+         vec3 cDeep = vec3(0.66, 0.45, 0.22);
+         vec3 cMid  = vec3(0.88, 0.72, 0.44);
+         vec3 cHigh = vec3(0.98, 0.90, 0.72);
+         col = mix(cDeep, cMid, smoothstep(0.18, 0.62, v));
+         col = mix(col, cHigh, smoothstep(0.62, 0.94, v));
+         alpha = v * 0.6;
+       } else if (uPlanetId == 3) {
+         // Earth: continents, bathymetric oceans, polar caps (alpha < 0.45 = ocean, >= 0.45 = land elevation)
+         vec3 w = vec3(fbm3(d * 1.8), fbm3(d * 1.8 + 7.1), fbm3(d * 1.8 - 4.3));
+         float cont = fbm5(d * 2.15 + w * 0.42);
+         float detail = fbm5(d * 7.5) * 0.16;
+         float elev = cont + detail;
+         float latAbs = abs(d.y);
+         float ice = smoothstep(0.76, 0.90, latAbs + fbm3(d * 4.5) * 0.12);
+
+         if (elev < 0.04) {
+           // Deep & shallow ocean
+           float depth = clamp((elev + 0.55) / 0.59, 0.0, 1.0);
+           vec3 abyss = vec3(0.015, 0.065, 0.19);
+           vec3 midSea = vec3(0.035, 0.17, 0.39);
+           vec3 shelf = vec3(0.07, 0.36, 0.54);
+           col = mix(abyss, midSea, smoothstep(0.1, 0.75, depth));
+           col = mix(col, shelf, smoothstep(0.78, 1.0, depth));
+           alpha = 0.12 + depth * 0.24; // < 0.45 flags ocean specular
+         } else {
+           float landH = clamp((elev - 0.04) / 0.72, 0.0, 1.0);
+           float moisture = fbm3(d * 3.8 + vec3(5.2, -2.4, 8.1)) * 0.5 + 0.5;
+           float desertBand = exp(-pow((latAbs - 0.36) * 3.6, 2.0)) * (1.0 - moisture * 0.75);
+           vec3 forest = vec3(0.09, 0.27, 0.11);
+           vec3 grass  = vec3(0.24, 0.38, 0.15);
+           vec3 desert = vec3(0.72, 0.59, 0.38);
+           vec3 rock   = vec3(0.38, 0.34, 0.30);
+           vec3 snow   = vec3(0.92, 0.94, 0.96);
+           col = mix(forest, grass, smoothstep(0.2, 0.7, moisture));
+           col = mix(col, desert, clamp(desertBand * 1.15, 0.0, 1.0));
+           col = mix(col, rock, smoothstep(0.45, 0.78, landH));
+           col = mix(col, snow, smoothstep(0.76, 0.94, landH));
+           alpha = 0.52 + landH * 0.46; // >= 0.50 flags land + elevation
+         }
+         col = mix(col, vec3(0.92, 0.95, 0.98), ice);
+         if (ice > 0.5) alpha = 0.62;
+       } else if (uPlanetId == 4) {
+         // Mars: rusty highlands, dark basaltic maria, canyons, polar caps
+         float base = fbm5(d * 2.6);
+         float rdg = ridged(d * 4.4);
+         float c1 = craterLayer(d, 7.5);
+         float h = clamp(base * 0.42 + 0.48 + (rdg - 0.5) * 0.24 + (c1 - 0.5) * 0.22, 0.0, 1.0);
+         vec3 basalt = vec3(0.33, 0.16, 0.11);
+         vec3 rust   = vec3(0.68, 0.29, 0.15);
+         vec3 ochre  = vec3(0.84, 0.47, 0.26);
+         col = mix(basalt, rust, smoothstep(0.24, 0.56, h));
+         col = mix(col, ochre, smoothstep(0.58, 0.9, h));
+         float cap = smoothstep(0.84, 0.94, abs(d.y) + fbm3(d * 6.0) * 0.06);
+         col = mix(col, vec3(0.94, 0.92, 0.90), cap);
+         alpha = h;
+       } else if (uPlanetId == 5) {
+         // Jupiter: turbulent zonal bands + Great Red Spot
+         float turb = fbm5(vec3(d.x * 3.8, d.y * 8.5, d.z * 3.8));
+         float fine = fbm3(vec3(d.x * 11.0, d.y * 18.0, d.z * 11.0));
+         float yWarp = lat + turb * 0.16 + fine * 0.04;
+         float b1 = sin(yWarp * 14.0);
+         float b2 = cos(yWarp * 26.0 + 1.2);
+         float b3 = sin(yWarp * 6.0 - 0.6);
+         float mixB = clamp(0.5 + 0.28 * b1 + 0.14 * b2 + 0.16 * b3, 0.0, 1.0);
+
+         vec3 cream = vec3(0.91, 0.85, 0.74);
+         vec3 ochre = vec3(0.78, 0.56, 0.36);
+         vec3 rust  = vec3(0.58, 0.31, 0.19);
+         vec3 slate = vec3(0.49, 0.44, 0.41);
+         col = mix(rust, ochre, smoothstep(0.15, 0.48, mixB));
+         col = mix(col, cream, smoothstep(0.52, 0.88, mixB));
+         col = mix(col, slate, smoothstep(0.65, 0.98, abs(d.y)) * 0.62);
+
+         // Great Red Spot at lat ~ -0.36, lon ~ 0.45
+         vec2 spotDiff = vec2((lon - 0.45) * 0.52, (lat + 0.35) * 1.15);
+         float spotDist = length(spotDiff);
+         if (spotDist < 0.22) {
+           float swirlA = (0.22 - spotDist) * 18.0;
+           float sVal = sin(atan(spotDiff.y, spotDiff.x) * 3.0 + swirlA) * 0.5 + 0.5;
+           vec3 grsCol = mix(vec3(0.76, 0.27, 0.15), vec3(0.91, 0.52, 0.32), sVal * 0.65);
+           float mask = smoothstep(0.21, 0.09, spotDist);
+           col = mix(col, grsCol, mask * 0.92);
+         }
+         alpha = mixB * 0.45 + 0.3;
+       } else if (uPlanetId == 6) {
+         // Saturn: silky pale champagne & amber atmospheric bands
+         float turb = fbm3(vec3(d.x * 3.0, d.y * 9.0, d.z * 3.0)) * 0.07;
+         float yW = lat + turb;
+         float b = 0.5 + 0.26 * sin(yW * 16.0) + 0.15 * cos(yW * 7.5 + 0.4) + 0.09 * sin(yW * 30.0);
+         vec3 c1 = vec3(0.66, 0.56, 0.39);
+         vec3 c2 = vec3(0.87, 0.78, 0.58);
+         vec3 c3 = vec3(0.95, 0.90, 0.76);
+         col = mix(c1, c2, smoothstep(0.18, 0.55, b));
+         col = mix(col, c3, smoothstep(0.58, 0.92, b));
+         // Polar subtle slate-blue tint
+         col = mix(col, vec3(0.55, 0.58, 0.57), smoothstep(0.76, 0.98, abs(d.y)) * 0.55);
+         alpha = b * 0.35 + 0.3;
+       } else if (uPlanetId == 7) {
+         // Uranus: serene cyan-aquamarine methane bands
+         float n = fbm3(d * 3.0) * 0.06;
+         float b = 0.5 + 0.32 * sin((lat + n) * 9.0) + 0.15 * cos(lat * 4.0);
+         vec3 deep = vec3(0.40, 0.76, 0.84);
+         vec3 pale = vec3(0.72, 0.93, 0.96);
+         col = mix(deep, pale, clamp(b, 0.0, 1.0));
+         alpha = 0.45;
+       } else if (uPlanetId == 8) {
+         // Neptune: rich cobalt-azure storm bands & white cirrus streaks
+         float turb = fbm5(vec3(d.x * 3.5, d.y * 8.0, d.z * 3.5));
+         float yW = lat + turb * 0.14;
+         float b = 0.5 + 0.3 * sin(yW * 12.0) + 0.18 * cos(yW * 5.0);
+         vec3 abyss = vec3(0.08, 0.19, 0.58);
+         vec3 azure = vec3(0.16, 0.38, 0.82);
+         vec3 bright = vec3(0.32, 0.59, 0.96);
+         col = mix(abyss, azure, smoothstep(0.18, 0.58, b));
+         col = mix(col, bright, smoothstep(0.62, 0.92, b));
+         // High methane cirrus streaks
+         float cirrus = smoothstep(0.56, 0.78, fbm3(vec3(d.x * 6.5, d.y * 22.0, d.z * 6.5)));
+         col = mix(col, vec3(0.84, 0.92, 1.0), cirrus * 0.55);
+         // Great Dark Spot
+         vec2 ds = vec2((lon + 0.7) * 0.65, (lat + 0.32) * 1.35);
+         col = mix(col, vec3(0.04, 0.10, 0.36), smoothstep(0.18, 0.06, length(ds)) * 0.72);
+         alpha = 0.45 + cirrus * 0.25;
+       } else if (uPlanetId == 9) {
+         // Rocky cratered moon (Luna, Ganimede, Callisto, Phobos)
+         float maria = fbm5(d * 2.4) * 0.5 + 0.5;
+         float c1 = craterLayer(d, 6.5);
+         float c2 = craterLayer(d + 3.1, 14.0);
+         float h = clamp(maria * 0.42 + c1 * 0.38 + c2 * 0.22, 0.0, 1.0);
+         col = mix(vec3(0.32, 0.32, 0.33), vec3(0.78, 0.77, 0.75), smoothstep(0.24, 0.82, h));
+         alpha = h;
+       } else if (uPlanetId == 10) {
+         // Volcanic sulfur / hazy moon (Io / Titan)
+         float n = fbm5(d * 4.2) * 0.5 + 0.5;
+         col = mix(vec3(0.66, 0.44, 0.16), vec3(0.94, 0.84, 0.44), n);
+         alpha = n;
+       } else if (uPlanetId == 11) {
+         // Icy fractured moon (Europa / Tritone)
+         float cracks = 1.0 - ridged(d * 6.5);
+         float iceBase = fbm3(d * 3.5) * 0.5 + 0.5;
+         col = mix(vec3(0.56, 0.46, 0.40), vec3(0.86, 0.90, 0.95), smoothstep(0.12, 0.55, cracks) * 0.8 + iceBase * 0.2);
+         alpha = iceBase;
+       } else if (uPlanetId == 12) {
+         // Earth Procedural Cloud Atlas (tileable spherical cyclones & weather fronts)
+         vec3 warp = vec3(fbm3(d * 2.4 + 2.0), fbm3(d * 2.4 - 5.0), fbm3(d * 2.4 + 9.0));
+         float c = fbm5(d * 3.6 + warp * 0.85);
+         float cover = smoothstep(0.06, 0.58, c);
+         col = vec3(0.97, 0.98, 1.0);
+         alpha = cover;
+       } else if (uPlanetId == 13) {
+         // Deep Space Milky Way Galactic Plane + Warm/Ice Interstellar Nebula Dust
+         vec3 gAxis = normalize(vec3(0.24, 0.88, -0.41));
+         float galDist = abs(dot(d, gAxis));
+         float band = exp(-galDist * 5.2);
+         float n1 = fbm5(d * 3.8) * 0.5 + 0.5;
+         float n2 = fbm3(d * 9.0 + vec3(4.3, -2.1, 6.7)) * 0.5 + 0.5;
+         float dust = smoothstep(0.28, 0.80, n1 * 0.62 + n2 * 0.38);
+         vec3 spaceBase = vec3(0.008, 0.013, 0.025);
+         vec3 galIce = vec3(0.065, 0.115, 0.195);
+         vec3 galWarm = vec3(0.16, 0.108, 0.062);
+         col = spaceBase + mix(galIce, galWarm, n1) * band * (0.45 + dust * 0.95);
+         float lane = exp(-galDist * 17.0) * smoothstep(0.38, 0.82, n2);
+         col *= (1.0 - lane * 0.48);
+         alpha = 1.0;
+       }
+
+       gl_FragColor = vec4(col, alpha);
+     }`
+  );
+
+  // --- PROGRAM 2: Planet Surface PBR + Clouds + Night City Lights + Ring Shadow ---
+  const progPlanet = createProgram(
+    `attribute vec3 aPos;
+     attribute vec3 aNorm;
+     attribute vec2 aUv;
+     uniform mat4 uModel;
+     uniform mat4 uViewProj;
+     varying vec3 vWorldPos;
+     varying vec3 vWorldNorm;
+     varying vec3 vLocalPos;
+     varying vec2 vUv;
+     void main() {
+       vec4 wp = uModel * vec4(aPos, 1.0);
+       vWorldPos = wp.xyz;
+       vWorldNorm = normalize(mat3(uModel) * aNorm);
+       vLocalPos = aPos;
+       vUv = aUv;
+       gl_Position = uViewProj * wp;
+     }`,
+    `precision highp float;
+     varying vec3 vWorldPos;
+     varying vec3 vWorldNorm;
+     varying vec3 vLocalPos;
+     varying vec2 vUv;
+
+     uniform sampler2D uTex;
+     uniform sampler2D uCloudTex;
+     uniform vec3 uCamPos;
+     uniform vec3 uSunPos;
+     uniform vec3 uSunDirLocal;
+     uniform vec3 uAtmoColor;
+     uniform float uAtmoStrength;
+     uniform float uAtmoScale;
+     uniform float uBumpStrength;
+     uniform float uExposure;
+     uniform float uTime;
+     uniform float uIsEarth;
+     uniform float uShowClouds;
+     uniform float uHasRings;
+     uniform float uRingInner;
+     uniform float uRingOuter;
+
+     float ringBandDensity(float t) {
+       float c1 = smoothstep(0.0, 0.08, t) * (1.0 - smoothstep(0.95, 1.0, t));
+       float cassini = 1.0 - smoothstep(0.57, 0.60, t) * (1.0 - smoothstep(0.66, 0.69, t)) * 0.92;
+       float waves = 0.74 + 0.16 * sin(t * 28.0) + 0.08 * cos(t * 58.0);
+       return clamp(c1 * cassini * waves, 0.0, 0.88);
+     }
+
+     void main() {
+       vec4 tex = texture2D(uTex, vUv);
+       vec3 albedo = tex.rgb;
+       float h0 = tex.a;
+
+       vec3 N = normalize(vWorldNorm);
+       vec3 V = normalize(uCamPos - vWorldPos);
+       vec3 L = normalize(uSunPos - vWorldPos);
+
+       // Analytical bump perturbation without requiring derivatives extension
+       if (uBumpStrength > 0.01) {
+         float hx = texture2D(uTex, vec2(fract(vUv.x + 0.0018), vUv.y)).a;
+         float hy = texture2D(uTex, vec2(vUv.x, clamp(vUv.y + 0.0036, 0.001, 0.999))).a;
+         float isLand = uIsEarth > 0.5 ? step(0.46, h0) : 1.0;
+         vec3 upAxis = abs(N.y) > 0.96 ? vec3(1.0, 0.0, 0.0) : vec3(0.0, 1.0, 0.0);
+         vec3 T = normalize(cross(upAxis, N));
+         vec3 B = cross(N, T);
+         N = normalize(N + (T * (h0 - hx) + B * (h0 - hy)) * uBumpStrength * 2.4 * isLand);
+       }
+
+       float NdotL = dot(N, L);
+       float wrapDiff = clamp((NdotL + 0.08) / 1.08, 0.0, 1.0);
+       float rawDiff = max(NdotL, 0.0);
+
+       // Ring shadow cast onto Saturn / Uranus cloud tops
+       float ringShadow = 1.0;
+       if (uHasRings > 0.5 && abs(uSunDirLocal.y) > 0.003) {
+         float tHit = -vLocalPos.y / uSunDirLocal.y;
+         if (tHit > 0.0) {
+           vec3 hitP = vLocalPos + uSunDirLocal * tHit;
+           float rr = length(hitP.xz);
+           if (rr > uRingInner && rr < uRingOuter) {
+             float rt = (rr - uRingInner) / (uRingOuter - uRingInner);
+             ringShadow = 1.0 - ringBandDensity(rt) * 0.72;
+           }
+         }
+       }
+
+       // Earth specular ocean glint + drifting clouds + night city lights
+       vec3 specCol = vec3(0.0);
+       float cloudAlpha = 0.0;
+       vec3 nightCol = vec3(0.0);
+
+       if (uIsEarth > 0.5) {
+         float isOcean = 1.0 - smoothstep(0.38, 0.48, h0);
+         vec3 H = normalize(L + V);
+         float spec = pow(max(dot(N, H), 0.0), 44.0) * isOcean * smoothstep(0.0, 0.25, NdotL);
+         specCol = vec3(1.0, 0.94, 0.84) * spec * 0.78;
+
+         if (uShowClouds > 0.5) {
+           vec2 cUv = vec2(fract(vUv.x + uTime * 0.0045), vUv.y);
+           cloudAlpha = texture2D(uCloudTex, cUv).a * 0.86;
+           // Subtle cloud drop shadow on surface
+           vec2 shUv = vec2(fract(cUv.x - 0.003), clamp(cUv.y - 0.002, 0.0, 1.0));
+           float cShadow = texture2D(uCloudTex, shUv).a * 0.38;
+           albedo *= (1.0 - cShadow);
+           specCol *= (1.0 - cloudAlpha);
+
+           // Night city lights on coastal & temperate land
+           float isLand = smoothstep(0.49, 0.55, h0) * (1.0 - smoothstep(0.68, 0.82, h0));
+           float latBand = 1.0 - smoothstep(0.55, 0.82, abs(vLocalPos.y));
+           float cityHash = fract(sin(dot(floor(vUv * vec2(420.0, 210.0)), vec2(12.9898, 78.233))) * 43758.5453);
+           float cityCluster = smoothstep(0.54, 0.92, texture2D(uCloudTex, vUv * 2.1 + 0.3).a);
+           float lights = step(0.84, cityHash) * cityCluster * isLand * latBand;
+           float nightMask = smoothstep(0.08, -0.26, NdotL) * (1.0 - cloudAlpha * 0.75);
+           nightCol = vec3(1.0, 0.76, 0.38) * lights * nightMask * 1.15;
+         }
+       }
+
+       // Combine diffuse + ambient starlight bounce + ring shadow
+       vec3 litSurface = albedo * (0.048 + rawDiff * 1.12 * ringShadow) + specCol * ringShadow;
+       if (cloudAlpha > 0.01) {
+         vec3 cloudLit = vec3(0.98, 0.985, 1.0) * (0.045 + wrapDiff * 1.12 * ringShadow);
+         litSurface = mix(litSurface, cloudLit, cloudAlpha);
+       }
+
+       // Atmospheric limb Rayleigh scattering & warm sunset terminator
+       float fresnel = pow(1.0 - max(dot(normalize(vWorldNorm), V), 0.0), 3.1);
+       float sunWrap = smoothstep(-0.22, 0.62, dot(normalize(vWorldNorm), L));
+       float termGlow = exp(-pow((dot(normalize(vWorldNorm), L) + 0.02) * 5.0, 2.0)) * 0.25;
+       vec3 atmoRim = (uAtmoColor * sunWrap + vec3(0.98, 0.45, 0.22) * termGlow * uIsEarth)
+                      * fresnel * uAtmoStrength * uAtmoScale * 0.95;
+
+       vec3 color = (litSurface + nightCol + atmoRim) * uExposure;
+       // Filmic ACES-inspired soft tone mapping
+       color = (color * (2.51 * color + 0.03)) / (color * (2.43 * color + 0.59) + 0.14);
+       gl_FragColor = vec4(clamp(color, 0.0, 1.0), 1.0);
+     }`
+  );
+
+  // --- PROGRAM 3: Back-Face Atmospheric Outer Halo Shell ---
+  const progAtmo = createProgram(
+    `attribute vec3 aPos;
+     attribute vec3 aNorm;
+     uniform mat4 uModel;
+     uniform mat4 uViewProj;
+     varying vec3 vWorldPos;
+     varying vec3 vWorldNorm;
+     void main() {
+       vec4 wp = uModel * vec4(aPos, 1.0);
+       vWorldPos = wp.xyz;
+       vWorldNorm = normalize(mat3(uModel) * aNorm);
+       gl_Position = uViewProj * wp;
+     }`,
+    `precision highp float;
+     varying vec3 vWorldPos;
+     varying vec3 vWorldNorm;
+     uniform vec3 uCamPos;
+     uniform vec3 uSunPos;
+     uniform vec3 uAtmoColor;
+     uniform float uIntensity;
+     void main() {
+       vec3 N = normalize(vWorldNorm);
+       vec3 V = normalize(uCamPos - vWorldPos);
+       vec3 L = normalize(uSunPos - vWorldPos);
+       // Back-face: inward normal dot V falls smoothly to 0 at outer rim
+       float rim = clamp(dot(-N, V), 0.0, 1.0);
+       float glow = pow(rim, 3.4) * 2.2;
+       float dayMask = smoothstep(-0.32, 0.55, dot(N, L));
+       vec3 col = uAtmoColor * glow * dayMask * uIntensity;
+       gl_FragColor = vec4(col, clamp(glow * dayMask * uIntensity, 0.0, 1.0));
+     }`
+  );
+
+  // --- PROGRAM 4: Animated Boiling Solar Plasma Surface ---
+  const progSun = createProgram(
+    `attribute vec3 aPos;
+     attribute vec3 aNorm;
+     uniform mat4 uModel;
+     uniform mat4 uViewProj;
+     varying vec3 vLocal;
+     varying vec3 vWorldPos;
+     varying vec3 vWorldNorm;
+     void main() {
+       vec4 wp = uModel * vec4(aPos, 1.0);
+       vLocal = aPos;
+       vWorldPos = wp.xyz;
+       vWorldNorm = normalize(mat3(uModel) * aNorm);
+       gl_Position = uViewProj * wp;
+     }`,
+    `precision highp float;
+     varying vec3 vLocal;
+     varying vec3 vWorldPos;
+     varying vec3 vWorldNorm;
+     uniform vec3 uCamPos;
+     uniform float uTime;
+     uniform float uExposure;
+     ${GLSL_NOISE}
+     void main() {
+       vec3 p = normalize(vLocal);
+       float t = uTime * 0.14;
+       float n1 = snoise(p * 4.2 + vec3(t, -t * 0.7, t * 0.5));
+       float n2 = snoise(p * 9.5 - vec3(t * 1.4, t * 0.9, -t * 0.8));
+       float gran = clamp(0.55 + n1 * 0.35 + n2 * 0.22, 0.0, 1.0);
+       float spots = smoothstep(0.62, 0.82, snoise(p * 2.6 + vec3(0.0, t * 0.15, 0.0)));
+
+       vec3 cDark = vec3(0.84, 0.26, 0.03);
+       vec3 cMid  = vec3(1.0, 0.62, 0.14);
+       vec3 cHot  = vec3(1.0, 0.96, 0.78);
+       vec3 col = mix(cDark, cMid, smoothstep(0.15, 0.62, gran));
+       col = mix(col, cHot, smoothstep(0.62, 0.95, gran));
+       col *= (1.0 - spots * 0.52);
+
+       // Solar limb brightening & chromatic edge warmth
+       vec3 V = normalize(uCamPos - vWorldPos);
+       float ndv = clamp(dot(normalize(vWorldNorm), V), 0.0, 1.0);
+       float limb = pow(1.0 - ndv, 2.2);
+       col = mix(col, vec3(1.0, 0.44, 0.08), limb * 0.48) + vec3(1.0, 0.82, 0.42) * limb * 0.55;
+       col *= (0.9 + uExposure * 0.22);
+       gl_FragColor = vec4(min(col, vec3(1.0)), 1.0);
+     }`
+  );
+
+  // --- PROGRAM 5: Volumetric Billboard Solar Corona & Rays ---
+  const progCorona = createProgram(
+    `attribute vec2 aPos;
+     uniform mat4 uViewProj;
+     uniform vec3 uRight;
+     uniform vec3 uUp;
+     uniform float uSize;
+     varying vec2 vUv;
+     void main() {
+       vUv = aPos;
+       vec3 wp = (uRight * aPos.x + uUp * aPos.y) * uSize;
+       gl_Position = uViewProj * vec4(wp, 1.0);
+     }`,
+    `precision highp float;
+     varying vec2 vUv;
+     uniform float uTime;
+     uniform float uIntensity;
+     void main() {
+       float r = length(vUv);
+       if (r > 1.0) discard;
+       float ang = atan(vUv.y, vUv.x);
+       float rays = 0.84 + 0.16 * sin(ang * 7.0 + uTime * 0.35) * cos(ang * 11.0 - uTime * 0.22);
+       float core = exp(-r * 3.4) * 1.15;
+       float halo = pow(max(1.0 - r, 0.0), 3.1) * rays * 0.78;
+       float alpha = (core + halo) * uIntensity;
+       vec3 col = mix(vec3(1.0, 0.46, 0.10), vec3(1.0, 0.86, 0.54), clamp(core * 1.2, 0.0, 1.0));
+       gl_FragColor = vec4(col * alpha, clamp(alpha, 0.0, 1.0));
+     }`
+  );
+
+  // --- PROGRAM 6: Planetary Rings (Saturn & Uranus) with Exact Planet Shadow ---
+  const progRings = createProgram(
+    `attribute vec3 aPos;
+     attribute vec2 aUv;
+     uniform mat4 uModel;
+     uniform mat4 uViewProj;
+     varying vec3 vLocal;
+     varying vec2 vUv;
+     void main() {
+       vLocal = aPos;
+       vUv = aUv;
+       gl_Position = uViewProj * uModel * vec4(aPos, 1.0);
+     }`,
+    `precision highp float;
+     varying vec3 vLocal;
+     varying vec2 vUv;
+     uniform vec3 uSunDirLocal;
+     uniform float uStyle;
+     uniform float uExposure;
+
+     void main() {
+       float t = vUv.x; // 0 = inner edge, 1 = outer edge
+       vec3 col;
+       float alpha;
+
+       if (uStyle < 0.5) {
+         // Saturn detailed C, B, Cassini Division, A, Encke Gap, F rings (band-limited anti-aliased)
+         float fadeEdge = smoothstep(0.0, 0.06, t) * (1.0 - smoothstep(0.95, 1.0, t));
+         float cRing = smoothstep(0.0, 0.17, t) * (1.0 - smoothstep(0.17, 0.22, t)) * 0.34;
+         float bRing = smoothstep(0.19, 0.23, t) * (1.0 - smoothstep(0.57, 0.60, t)) * 0.92;
+         float aRing = smoothstep(0.65, 0.68, t) * (1.0 - smoothstep(0.94, 0.96, t)) * 0.74;
+         float fRing = exp(-pow((t - 0.98) * 52.0, 2.0)) * 0.42;
+         float encke = 1.0 - exp(-pow((t - 0.865) * 68.0, 2.0)) * 0.82;
+         float ripples = 0.82 + 0.11 * sin(t * 42.0) + 0.07 * cos(t * 92.0);
+         alpha = clamp((cRing + bRing + aRing * encke + fRing) * ripples * fadeEdge, 0.0, 0.92);
+         vec3 cWarm = vec3(0.89, 0.79, 0.63);
+         vec3 cIcy  = vec3(0.76, 0.74, 0.71);
+         vec3 cDust = vec3(0.56, 0.49, 0.41);
+         col = mix(cDust, cWarm, smoothstep(0.15, 0.45, t));
+         col = mix(col, cIcy, smoothstep(0.62, 0.88, t));
+         col *= (0.90 + 0.12 * sin(t * 58.0));
+       } else {
+         // Uranus delicate thin icy rings
+         float r1 = exp(-pow((t - 0.22) * 34.0, 2.0)) * 0.36;
+         float r2 = exp(-pow((t - 0.52) * 38.0, 2.0)) * 0.28;
+         float r3 = exp(-pow((t - 0.85) * 26.0, 2.0)) * 0.52;
+         alpha = clamp(r1 + r2 + r3, 0.0, 0.6);
+         col = vec3(0.64, 0.86, 0.92);
+       }
+
+       if (alpha < 0.015) discard;
+
+       // Analytical ray-sphere shadow cast by the parent planet (unit sphere at local origin)
+       float b = dot(vLocal, uSunDirLocal);
+       float shadow = 1.0;
+       if (b < 0.0) {
+         float d2 = dot(vLocal, vLocal) - b * b;
+         shadow = smoothstep(0.96, 1.03, sqrt(max(d2, 0.0)));
+       }
+       float lit = mix(0.08, 1.08, shadow) * uExposure;
+       gl_FragColor = vec4(col * lit, alpha);
+     }`
+  );
+
+  // --- PROGRAM 7: Deep Space Skybox (Single-lookup GPU-baked Milky Way Nebula for 60fps fill-rate) ---
+  const progSky = createProgram(
+    `attribute vec3 aPos;
+     attribute vec2 aUv;
+     uniform mat4 uViewProj;
+     uniform vec3 uCamPos;
+     varying vec2 vUv;
+     void main() {
+       vUv = aUv;
+       gl_Position = uViewProj * vec4(aPos * 460.0 + uCamPos, 1.0);
+     }`,
+    `precision mediump float;
+     varying vec2 vUv;
+     uniform sampler2D uSkyTex;
+     void main() {
+       gl_FragColor = texture2D(uSkyTex, vUv);
+     }`
+  );
+
+  // --- PROGRAM 8: Point-Sprite Stars & Asteroid Belt ---
+  const progPoints = createProgram(
+    `attribute vec3 aPos;
+     attribute vec3 aCol;
+     attribute float aSize;
+     uniform mat4 uViewProj;
+     uniform vec3 uOffset;
+     uniform float uRotY;
+     uniform float uPointScale;
+     varying vec3 vCol;
+     void main() {
+       float c = cos(uRotY), s = sin(uRotY);
+       vec3 p = vec3(aPos.x * c - aPos.z * s, aPos.y, aPos.x * s + aPos.z * c) + uOffset;
+       vCol = aCol;
+       vec4 cp = uViewProj * vec4(p, 1.0);
+       gl_Position = cp;
+       gl_PointSize = clamp(aSize * uPointScale / max(cp.w * 0.025, 0.5), 1.1, 7.5);
+     }`,
+    `precision mediump float;
+     varying vec3 vCol;
+     uniform float uAlpha;
+     void main() {
+       vec2 d = gl_PointCoord - 0.5;
+       float r = length(d) * 2.0;
+       if (r > 1.0) discard;
+       float glow = pow(1.0 - r, 2.1);
+       gl_FragColor = vec4(vCol * (0.75 + glow * 0.6), glow * uAlpha);
+     }`
+  );
+
+  // --- PROGRAM 9: Crisp Orbital Lines ---
+  const progLine = createProgram(
+    `attribute vec3 aPos;
+     uniform mat4 uViewProj;
+     void main() {
+       gl_Position = uViewProj * vec4(aPos, 1.0);
+     }`,
+    `precision mediump float;
+     uniform vec4 uColor;
+     void main() {
+       gl_FragColor = uColor;
+     }`
+  );
+
+  /* =========================================================================
+     6. GEOMETRY & GPU PROCEDURAL TEXTURE GENERATION
+     ========================================================================= */
+  let sphereMesh = null;
+  let ringMeshes = {};
+  let quadVBO = null;
+  let starBuf = null, starCount = 0;
+  let asteroidBuf = null, asteroidCount = 0;
+  let orbitLines = [];
+  let textures = {};
+
+  function buildSphere(latSegs, lonSegs) {
+    const verts = [];
+    const indices = [];
+    for (let iy = 0; iy <= latSegs; iy++) {
+      const v = iy / latSegs;
+      const lat = (v - 0.5) * Math.PI;
+      const cl = Math.cos(lat), sl = Math.sin(lat);
+      for (let ix = 0; ix <= lonSegs; ix++) {
+        const u = ix / lonSegs;
+        const lon = (u - 0.5) * Math.PI * 2;
+        const x = cl * Math.cos(lon);
+        const y = sl;
+        const z = cl * Math.sin(lon);
+        // pos(3), norm(3), uv(2)
+        verts.push(x, y, z, x, y, z, u, v);
+      }
+    }
+    const stride = lonSegs + 1;
+    for (let iy = 0; iy < latSegs; iy++) {
+      for (let ix = 0; ix < lonSegs; ix++) {
+        const a = iy * stride + ix;
+        const b = a + 1;
+        const c = a + stride;
+        const d = c + 1;
+        // Outward CCW winding verified: (c-a) x (b-a) points outward
+        indices.push(a, c, b, b, c, d);
+      }
+    }
+    if (sphereMesh) {
+      gl.deleteBuffer(sphereMesh.vbo);
+      gl.deleteBuffer(sphereMesh.ibo);
+    }
+    const vbo = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(verts), gl.STATIC_DRAW);
+    const ibo = gl.createBuffer();
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ibo);
+    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint16Array(indices), gl.STATIC_DRAW);
+    sphereMesh = { vbo, ibo, count: indices.length };
+  }
+
+  function buildRing(innerR, outerR, segs = 128) {
+    const verts = [];
+    const indices = [];
+    for (let i = 0; i <= segs; i++) {
+      const a = (i / segs) * Math.PI * 2;
+      const ca = Math.cos(a), sa = Math.sin(a);
+      verts.push(ca * innerR, 0, sa * innerR, 0.0, i / segs);
+      verts.push(ca * outerR, 0, sa * outerR, 1.0, i / segs);
+    }
+    for (let i = 0; i < segs; i++) {
+      const k = i * 2;
+      indices.push(k, k + 1, k + 2, k + 1, k + 3, k + 2);
+    }
+    const vbo = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(verts), gl.STATIC_DRAW);
+    const ibo = gl.createBuffer();
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ibo);
+    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint16Array(indices), gl.STATIC_DRAW);
+    return { vbo, ibo, count: indices.length };
+  }
+
+  function buildQuad() {
+    quadVBO = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, quadVBO);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
+  }
+
+  function buildStarsAndAsteroids(nStars, nAst) {
+    // Realistic blackbody stellar palette
+    const starColors = [
+      [0.72, 0.84, 1.00], // O/B blue-white
+      [0.92, 0.95, 1.00], // A white
+      [1.00, 0.97, 0.90], // F cream
+      [1.00, 0.90, 0.72], // G solar
+      [1.00, 0.78, 0.56]  // K warm amber
+    ];
+    const sData = new Float32Array(nStars * 7);
+    let seed = 1337;
+    const rand = () => { seed = (seed * 16807) % 2147483647; return (seed - 1) / 2147483646; };
+    for (let i = 0; i < nStars; i++) {
+      const u = rand() * 2 - 1;
+      const th = rand() * Math.PI * 2;
+      const r = 340 + rand() * 90;
+      const s = Math.sqrt(1 - u * u);
+      const col = starColors[Math.floor(rand() * starColors.length)];
+      const bright = 0.4 + Math.pow(rand(), 2.2) * 0.65;
+      const o = i * 7;
+      sData[o]     = r * s * Math.cos(th);
+      sData[o + 1] = r * u;
+      sData[o + 2] = r * s * Math.sin(th);
+      sData[o + 3] = col[0] * bright;
+      sData[o + 4] = col[1] * bright;
+      sData[o + 5] = col[2] * bright;
+      sData[o + 6] = 1.2 + Math.pow(rand(), 4.2) * 3.6;
+    }
+    if (starBuf) gl.deleteBuffer(starBuf);
+    starBuf = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, starBuf);
+    gl.bufferData(gl.ARRAY_BUFFER, sData, gl.STATIC_DRAW);
+    starCount = nStars;
+
+    // Main Asteroid Belt (35.5..42.8) + Outer Kuiper Belt (110..128)
+    const aData = new Float32Array(nAst * 7);
+    for (let i = 0; i < nAst; i++) {
+      const isKuiper = i > nAst * 0.76;
+      const th = rand() * Math.PI * 2;
+      const r = isKuiper ? (109 + rand() * 20) : (35.4 + (rand() + rand()) * 0.5 * 7.6);
+      const y = (rand() - 0.5) * (isKuiper ? 4.2 : 1.7);
+      const shade = isKuiper ? (0.48 + rand() * 0.28) : (0.45 + rand() * 0.35);
+      const o = i * 7;
+      aData[o]     = Math.cos(th) * r;
+      aData[o + 1] = y;
+      aData[o + 2] = Math.sin(th) * r;
+      aData[o + 3] = shade * (isKuiper ? 0.85 : 1.0);
+      aData[o + 4] = shade * (isKuiper ? 0.92 : 0.93);
+      aData[o + 5] = shade * (isKuiper ? 1.05 : 0.84);
+      aData[o + 6] = isKuiper ? (1.1 + rand() * 1.4) : (1.2 + rand() * 2.1);
+    }
+    if (asteroidBuf) gl.deleteBuffer(asteroidBuf);
+    asteroidBuf = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, asteroidBuf);
+    gl.bufferData(gl.ARRAY_BUFFER, aData, gl.STATIC_DRAW);
+    asteroidCount = nAst;
+  }
+
+  function computeOrbitPos(out, body, angle) {
+    if (!body.orbitRadius) { out[0] = 0; out[1] = 0; out[2] = 0; return out; }
+    const a = body.orbitRadius;
+    const b = a * Math.sqrt(1 - body.ecc * body.ecc);
+    const x0 = Math.cos(angle) * a - a * body.ecc * 0.45;
+    const z0 = Math.sin(angle) * b;
+    const inc = body.incl * DEG;
+    out[0] = x0;
+    out[1] = Math.sin(angle) * a * Math.sin(inc);
+    out[2] = z0 * Math.cos(inc);
+    return out;
+  }
+
+  function buildOrbitLines() {
+    orbitLines = [];
+    const tmp = new Float32Array(3);
+    const segs = 160;
+    for (const p of PLANETS) {
+      if (!p.orbitRadius) continue;
+      const pts = new Float32Array(segs * 3);
+      for (let i = 0; i < segs; i++) {
+        computeOrbitPos(tmp, p, (i / segs) * Math.PI * 2);
+        pts[i * 3] = tmp[0];
+        pts[i * 3 + 1] = tmp[1];
+        pts[i * 3 + 2] = tmp[2];
+      }
+      const vbo = gl.createBuffer();
+      gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
+      gl.bufferData(gl.ARRAY_BUFFER, pts, gl.STATIC_DRAW);
+      orbitLines.push({ id: p.id, vbo, count: segs });
+    }
+  }
+
+  function bakeAllTextures(texW, texH) {
+    const fbo = gl.createFramebuffer();
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+    gl.viewport(0, 0, texW, texH);
+    gl.disable(gl.DEPTH_TEST);
+    gl.disable(gl.BLEND);
+    gl.disable(gl.CULL_FACE);
+
+    gl.useProgram(progBake);
+    gl.bindBuffer(gl.ARRAY_BUFFER, quadVBO);
+    const locPos = gl.getAttribLocation(progBake, 'aPos');
+    gl.enableVertexAttribArray(locPos);
+    gl.vertexAttribPointer(locPos, 2, gl.FLOAT, false, 0, 0);
+    const locId = gl.getUniformLocation(progBake, 'uPlanetId');
+
+    const ids = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13];
+    for (const id of ids) {
+      if (textures[id]) gl.deleteTexture(textures[id]);
+      const tex = gl.createTexture();
+      gl.bindTexture(gl.TEXTURE_2D, tex);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, texW, texH, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+      gl.uniform1i(locId, id);
+      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+
+      gl.bindTexture(gl.TEXTURE_2D, tex);
+      gl.generateMipmap(gl.TEXTURE_2D);
+      textures[id] = tex;
+    }
+
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.deleteFramebuffer(fbo);
+  }
+
+  let currentBakedTexW = 0;
+  function applyQuality(qKey, forceBake = false) {
+    const cfg = QUALITY_CONFIGS[qKey] || QUALITY_CONFIGS.high;
+    state.activeQuality = qKey;
+    buildSphere(cfg.lat, cfg.lon);
+    buildStarsAndAsteroids(cfg.stars, cfg.asteroids);
+    if (forceBake || currentBakedTexW !== cfg.texW) {
+      bakeAllTextures(cfg.texW, cfg.texH);
+      currentBakedTexW = cfg.texW;
+    }
+    resizeCanvas();
+  }
+
+  // Initial static setup
+  buildQuad();
+  buildOrbitLines();
+  for (const p of PLANETS) {
+    if (p.rings) ringMeshes[p.id] = buildRing(p.rings.inner, p.rings.outer, 128);
+    state.positions[p.id] = new Float32Array(3);
+  }
+
+  /* =========================================================================
+     7. CANVAS RESIZE & DPR SCALING
+     ========================================================================= */
+  const fxCanvas = document.getElementById('fxCanvas');
+  const fxCtx = fxCanvas.getContext('2d');
+  let viewW = window.innerWidth, viewH = window.innerHeight;
+
+  function resizeCanvas() {
+    const cfg = QUALITY_CONFIGS[state.activeQuality] || QUALITY_CONFIGS.high;
+    const dpr = Math.min(window.devicePixelRatio || 1, cfg.dpr);
+    viewW = window.innerWidth;
+    viewH = window.innerHeight;
+    glCanvas.width = Math.max(2, Math.floor(viewW * dpr));
+    glCanvas.height = Math.max(2, Math.floor(viewH * dpr));
+    fxCanvas.width = Math.max(2, Math.floor(viewW * Math.min(window.devicePixelRatio || 1, 2)));
+    fxCanvas.height = Math.max(2, Math.floor(viewH * Math.min(window.devicePixelRatio || 1, 2)));
+  }
+
+  applyQuality(state.activeQuality, true);
+  window.addEventListener('resize', resizeCanvas);
+
+  /* =========================================================================
+     8. PLANET SELECTION, LABELS & TELEMETRY UI
+     ========================================================================= */
+  const labelsLayer = document.getElementById('labelsLayer');
+  const labelEls = {};
+  const planetRail = document.getElementById('planetRail');
+
+  function buildUILists() {
+    // Bottom planet rail
+    let railHtml = '';
+    for (const b of BODIES) {
+      const orbStyle = b.isOverview
+        ? 'background:radial-gradient(circle, #ffe49e 18%, transparent 25%), repeating-radial-gradient(circle, transparent 0 3px, rgba(230,168,76,0.65) 3px 4px);'
+        : `background:radial-gradient(circle at 32% 32%, #fff 0%, ${b.color} 45%, #111 100%);`;
+      const ringClass = b.rings && b.id === 'saturn' ? ' ringed' : '';
+      railHtml += `<button class="planet-pill${b.id === state.focusId ? ' active' : ''}" data-body="${b.id}" id="rail-${b.id}">
+        <span class="orb${ringClass}" style="${orbStyle}"></span>
+        <span>${b.name}</span>
+      </button>`;
+    }
+    railHtml += `<span class="dock-sep"></span>
+      <button class="mini-ctrl" id="dockPlayBtn" title="Pausa / Riprendi (Spazio)">
+        <svg id="dockPlayIcon" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/></svg>
+      </button>
+      <button class="mini-ctrl" id="dockResetBtn" title="Vista Sistema Completo">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>
+      </button>`;
+    planetRail.innerHTML = railHtml;
+
+    planetRail.querySelectorAll('.planet-pill').forEach(btn => {
+      btn.addEventListener('click', () => focusBody(btn.dataset.body));
+    });
+    document.getElementById('dockPlayBtn').addEventListener('click', togglePause);
+    document.getElementById('dockResetBtn').addEventListener('click', () => focusBody('overview'));
+
+    // Floating 3D labels
+    labelsLayer.innerHTML = '';
+    for (const p of PLANETS) {
+      const el = document.createElement('button');
+      el.className = 'planet-label';
+      el.innerHTML = `<span class="dot" style="background:${p.color}"></span><span>${p.name}</span>`;
+      el.addEventListener('click', (e) => { e.stopPropagation(); focusBody(p.id); });
+      labelsLayer.appendChild(el);
+      labelEls[p.id] = el;
+    }
+  }
+
+  function updatePlanetCard(body) {
+    document.getElementById('pcType').textContent = body.type;
+    document.getElementById('pcName').textContent = body.fullName;
+    document.getElementById('pcDesc').textContent = body.desc;
+    document.getElementById('pcFact').textContent = body.fact;
+    document.getElementById('topFocusName').textContent = body.fullName;
+    document.querySelectorAll('.vr-planet-lbl').forEach(el => { el.textContent = body.fullName; });
+
+    const grid = document.getElementById('pcGrid');
+    grid.innerHTML = body.stats.map(([k, v]) =>
+      `<div class="tele-cell"><div class="tele-k">${k}</div><div class="tele-v">${v}</div></div>`
+    ).join('');
+
+    planetRail.querySelectorAll('.planet-pill').forEach(btn => {
+      btn.classList.toggle('active', btn.dataset.body === body.id);
+    });
+    for (const id in labelEls) {
+      labelEls[id].classList.toggle('active', id === body.id);
+    }
+  }
+
+  function focusBody(id) {
+    const body = BODIES.find(b => b.id === id) || BODIES[0];
+    state.focusId = body.id;
+    updatePlanetCard(body);
+
+    const aspect = viewW / Math.max(viewH, 1);
+    const portraitBoost = aspect < 0.85 ? clamp(1.06 / Math.sqrt(aspect), 1.0, 1.58) : 1.0;
+
+    if (body.isOverview) {
+      cam.targetDist = 118 * portraitBoost;
+      cam.targetPitch = 0.48;
+    } else if (body.isSun) {
+      cam.targetDist = body.radius * state.planetScale * 4.0 * portraitBoost;
+      cam.targetPitch = 0.16;
+    } else {
+      const mult = body.id === 'saturn' ? 5.4 : (body.rings ? 4.5 : 3.9);
+      cam.targetDist = Math.max(2.6, body.radius * state.planetScale * mult * portraitBoost);
+      cam.targetPitch = body.id === 'saturn' ? 0.34 : 0.22;
+    }
+    const pill = document.getElementById(`rail-${body.id}`);
+    if (pill) pill.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
+  }
+
+  function cyclePlanet(dir = 1) {
+    const idx = BODIES.findIndex(b => b.id === state.focusId);
+    const next = (idx + dir + BODIES.length) % BODIES.length;
+    focusBody(BODIES[next].id);
+  }
+
+  function togglePause() {
+    state.paused = !state.paused;
+    const btn = document.getElementById('dockPlayBtn');
+    const icon = document.getElementById('dockPlayIcon');
+    btn.classList.toggle('active', state.paused);
+    icon.innerHTML = state.paused
+      ? '<polygon points="6,4 20,12 6,20"/>'
+      : '<rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/>';
+    showFingerToast(state.detectedFingers, 'Simulazione', state.paused ? 'In Pausa' : 'In Corso', state.paused ? 0 : 1);
+  }
+
+  buildUILists();
+  updatePlanetCard(BODIES[0]);
+
+  /* =========================================================================
+     9. MODE SWITCHING (Desktop / Telefono / VR Phone) & GYROSCOPE
+     ========================================================================= */
+  function setMode(mode) {
+    state.mode = mode;
+    document.body.classList.remove('mode-desktop', 'mode-phone', 'mode-vr');
+    document.body.classList.add(`mode-${mode}`);
+
+    document.querySelectorAll('.mode-btn').forEach(btn => {
+      btn.classList.toggle('active', btn.dataset.mode === mode);
+    });
+
+    if (mode === 'vr') {
+      // Suggest rear camera for holding hand in front of VR phone headset
+      if (!state.camActive) {
+        state.camFacing = 'environment';
+        document.getElementById('btnCamFacing').textContent = 'Posteriore (VR)';
+      }
+      // Close drawer to keep stereo view clean
+      setDrawerOpen(false);
+    } else if (mode === 'phone') {
+      if (!state.camActive) {
+        state.camFacing = 'user';
+        document.getElementById('btnCamFacing').textContent = 'Frontale';
+      }
+      setInfoOpen(false);
+    } else {
+      setInfoOpen(true);
+    }
+    resizeCanvas();
+  }
+
+  async function toggleGyroscope(forceOn = null) {
+    const target = forceOn !== null ? forceOn : !state.gyroEnabled;
+    if (target) {
+      if (typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function') {
+        try {
+          const perm = await DeviceOrientationEvent.requestPermission();
+          if (perm !== 'granted') {
+            showFingerToast(0, 'Giroscopio', 'Permesso negato', 0);
+            return;
+          }
+        } catch (err) {
+          console.warn('Gyro permission error:', err);
+        }
+      }
+      state.gyroBaseAlpha = null;
+      state.gyroBaseBeta = null;
+      state.gyroEnabled = true;
+    } else {
+      state.gyroEnabled = false;
+      state.gyroYaw = 0;
+      state.gyroPitch = 0;
+    }
+    document.getElementById('tglGyro').classList.toggle('on', state.gyroEnabled);
+    document.getElementById('vrGyroBtn').classList.toggle('active-gold', state.gyroEnabled);
+  }
+
+  window.addEventListener('deviceorientation', (e) => {
+    if (!state.gyroEnabled || e.alpha === null || e.beta === null) return;
+    if (state.gyroBaseAlpha === null) {
+      state.gyroBaseAlpha = e.alpha;
+      state.gyroBaseBeta = e.beta;
+    }
+    let dA = e.alpha - state.gyroBaseAlpha;
+    if (dA > 180) dA -= 360;
+    if (dA < -180) dA += 360;
+    const dB = clamp(e.beta - state.gyroBaseBeta, -65, 65);
+    state.gyroYaw = lerp(state.gyroYaw, -dA * DEG, 0.22);
+    state.gyroPitch = lerp(state.gyroPitch, dB * DEG * 0.85, 0.22);
+  });
+
+  function toggleFullscreen(tryLandscape = false) {
+    if (!document.fullscreenElement) {
+      document.documentElement.requestFullscreen?.().then(() => {
+        if (tryLandscape && screen.orientation && screen.orientation.lock) {
+          screen.orientation.lock('landscape').catch(() => {});
+        }
+      }).catch(() => {});
+    } else {
+      document.exitFullscreen?.().catch(() => {});
+    }
+  }
+
+  /* =========================================================================
+     10. SETTINGS BINDING & VISUAL HIGHLIGHTING
+     ========================================================================= */
+  const settingHighlightTimers = {};
+  function highlightSettingRow(rowId) {
+    const el = document.getElementById(rowId);
+    if (!el) return;
+    el.classList.add('finger-active');
+    clearTimeout(settingHighlightTimers[rowId]);
+    settingHighlightTimers[rowId] = setTimeout(() => el.classList.remove('finger-active'), 650);
+  }
+
+  let toastTimer = null;
+  function showFingerToast(fingers, label, valText, norm = 0.5) {
+    const hud = document.getElementById('fingerHud');
+    document.getElementById('fhCount').textContent = `${fingers}`;
+    document.getElementById('fhLabel').textContent = label;
+    document.getElementById('fhVal').textContent = valText;
+    document.getElementById('fhBar').style.width = `${clamp(norm * 100, 0, 100).toFixed(0)}%`;
+    hud.classList.add('visible');
+    document.querySelectorAll('.vr-finger-lbl').forEach(el => {
+      el.textContent = `${fingers}D · ${label}: ${valText}`;
+    });
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => hud.classList.remove('visible'), 1600);
+  }
+
+  function setTimeSpeed(v, fromFinger = false) {
+    state.timeSpeed = clamp(v, 0, 5);
+    document.getElementById('rngSpeed').value = state.timeSpeed;
+    document.getElementById('valSpeed').textContent = state.timeSpeed < 0.04 ? 'Pausa' : `${state.timeSpeed.toFixed(1)}×`;
+    if (fromFinger) {
+      highlightSettingRow('rowSpeed');
+      showFingerToast(2, 'Velocità Orbitale', `${state.timeSpeed.toFixed(1)}×`, state.timeSpeed / 5);
+    }
+  }
+
+  function setAtmoIntensity(v, fromFinger = false) {
+    state.atmoIntensity = clamp(v, 0, 1.6);
+    document.getElementById('rngAtmo').value = state.atmoIntensity;
+    document.getElementById('valAtmo').textContent = `${Math.round(state.atmoIntensity * 100)}%`;
+    if (fromFinger) {
+      highlightSettingRow('rowAtmo');
+      showFingerToast(3, 'Atmosfera & Bagliore', `${Math.round(state.atmoIntensity * 100)}%`, state.atmoIntensity / 1.6);
+    }
+  }
+
+  function setPlanetScale(v, fromFinger = false) {
+    state.planetScale = clamp(v, 0.6, 1.8);
+    document.getElementById('rngScale').value = state.planetScale;
+    document.getElementById('valScale').textContent = `${state.planetScale.toFixed(2)}×`;
+    if (fromFinger) {
+      highlightSettingRow('rowScale');
+      showFingerToast(4, 'Scala Pianeti', `${state.planetScale.toFixed(2)}×`, (state.planetScale - 0.6) / 1.2);
+    }
+  }
+
+  function setExposure(v, fromFinger = false) {
+    state.exposure = clamp(v, 0.6, 1.8);
+    document.getElementById('rngExposure').value = state.exposure;
+    document.getElementById('valExposure').textContent = `${state.exposure.toFixed(2)}×`;
+    if (fromFinger) {
+      highlightSettingRow('rowExposure');
+      showFingerToast(1, 'Esposizione Solare', `${state.exposure.toFixed(2)}×`, (state.exposure - 0.6) / 1.2);
+    }
+  }
+
+  function setInfoOpen(open) {
+    state.infoOpen = open;
+    document.getElementById('planetCard').classList.toggle('collapsed', !open);
+    document.getElementById('openInfoBtn').classList.toggle('visible', !open);
+  }
+
+  function setDrawerOpen(open, tab = null) {
+    state.drawerOpen = open;
+    if (tab) setDrawerTab(tab);
+    document.getElementById('settingsDrawer').classList.toggle('open', open);
+    document.getElementById('topSettingsBtn').classList.toggle('active-gold', open && state.drawerTab === 'settings');
+    updateCamPipVisibility();
+  }
+
+  function setDrawerTab(tab) {
+    state.drawerTab = tab;
+    document.querySelectorAll('.drawer-tab').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
+    document.getElementById('paneSettings').classList.toggle('active', tab === 'settings');
+    document.getElementById('paneFingers').classList.toggle('active', tab === 'fingers');
+    document.getElementById('topSettingsBtn').classList.toggle('active-gold', state.drawerOpen && tab === 'settings');
+    updateCamPipVisibility();
+  }
+
+  function updateCamPipVisibility() {
+    const pip = document.getElementById('camPip');
+    const show = state.camActive && (!state.drawerOpen || state.drawerTab !== 'fingers') && state.mode !== 'vr';
+    pip.classList.toggle('visible', show);
+  }
+
+  /* =========================================================================
+     11. TRIPLE-ENGINE FINGER DETECTION SYSTEM
+         Engine A: Pure-JS Real-Time Camera CV Hand & Finger Detector (0..5)
+         Engine B: Direct Multi-Touch Screen Finger Detector (1..5)
+         Engine C: Interactive Virtual Finger Simulator + Air-Cursor Sliders
+     ========================================================================= */
+  const camVideo = document.getElementById('camVideo');
+  const camPreview = document.getElementById('camPreview');
+  const camCtx = camPreview.getContext('2d');
+  const camPipCanvas = document.getElementById('camPipCanvas');
+  const camPipCtx = camPipCanvas.getContext('2d');
+
+  // Offscreen CV processing canvas (160x120 -> 19,200 px, <2.5ms per frame, ZERO lag!)
+  const CV_W = 160, CV_H = 120;
+  const cvCanvas = document.createElement('canvas');
+  cvCanvas.width = CV_W;
+  cvCanvas.height = CV_H;
+  const cvCtx = cvCanvas.getContext('2d', { willReadFrequently: true });
+
+  const cvMask = new Uint8Array(CV_W * CV_H);
+  const cvTemp = new Uint8Array(CV_W * CV_H);
+  const cvDist = new Uint16Array(CV_W * CV_H);
+  const cvLabel = new Int32Array(CV_W * CV_H);
+  const cvQueue = new Int32Array(CV_W * CV_H);
+  let cvBgFrame = null; // Optional calibrated background RGB buffer
+  let camStream = null;
+  let lastCvTime = 0;
+
+  // Temporal smoothing & gesture stability
+  const fingerHistory = [];
+  let smoothHandX = 0.5, smoothHandY = 0.5;
+  let prevHandX = 0.5, prevHandY = 0.5;
+  let holdGesture = -1, holdStart = 0, lastDiscreteTrigger = 0;
+  let airDwellTarget = null, airDwellStart = 0;
+
+  function applyFingerControl(count, normX, normY, active, sourceLabel = 'Dita') {
+    state.detectedFingers = count;
+    state.handDetected = active;
+
+    // Highlight gesture map item
+    document.querySelectorAll('#gestureMap .gmap-item').forEach(el => {
+      el.classList.toggle('lit', active && Number(el.dataset.g) === count);
+    });
+    document.getElementById('camFingerBadge').textContent = `${count} ${count === 1 ? 'DITO' : 'DITA'}`;
+    document.getElementById('pipFingers').textContent = `${count} ${count === 1 ? 'DITO' : 'DITA'}`;
+    document.getElementById('topFingerLbl').textContent = active ? `${count} Dita` : 'Dita';
+    document.getElementById('topFingerBtn').classList.toggle('active', state.camActive || state.fingerEnabled || active);
+
+    const now = performance.now();
+    const airCursor = document.getElementById('airCursor');
+
+    if (!active) {
+      holdGesture = -1;
+      airCursor.style.display = 'none';
+      state.airCursorActive = false;
+      return;
+    }
+
+    // Smooth hand position (One-Euro-style adaptive alpha)
+    const speed = Math.hypot(normX - smoothHandX, normY - smoothHandY);
+    const alpha = clamp(0.18 + speed * 1.4, 0.18, 0.62);
+    prevHandX = smoothHandX;
+    prevHandY = smoothHandY;
+    smoothHandX = lerp(smoothHandX, clamp(normX, 0.04, 0.96), alpha);
+    smoothHandY = lerp(smoothHandY, clamp(normY, 0.04, 0.96), alpha);
+    state.handX = smoothHandX;
+    state.handY = smoothHandY;
+
+    // Normalize comfortable active X span [0.14 .. 0.86] -> [0 .. 1]
+    const sx = clamp((smoothHandX - 0.14) / 0.72, 0, 1);
+
+    // Discrete hold gestures (0 = Fist Pause/Play, 5 = Open Palm Next Planet)
+    if (count === 0 || count === 5) {
+      if (holdGesture !== count) {
+        holdGesture = count;
+        holdStart = now;
+      }
+      const needMs = count === 0 ? 520 : 650;
+      const prog = clamp((now - holdStart) / needMs, 0, 1);
+      if (count === 0) {
+        showFingerToast(0, 'Pugno · Tieni per Pausa/Play', state.paused ? 'Riprendi...' : 'Pausa...', prog);
+      } else {
+        showFingerToast(5, '5 Dita · Tieni per Cambiare', 'Pianeta Successivo...', prog);
+      }
+      if (prog >= 1 && now - lastDiscreteTrigger > 1250) {
+        lastDiscreteTrigger = now;
+        holdStart = now + 900;
+        if (count === 0) togglePause();
+        else cyclePlanet(1);
+      }
+      airCursor.style.display = 'none';
+      return;
+    }
+    holdGesture = -1;
+
+    // Air-cursor direct UI interaction when Settings Drawer is open & 1 finger pointed
+    if (count === 1 && state.drawerOpen && state.drawerTab === 'settings' && sourceLabel === 'Camera') {
+      const screenX = smoothHandX * viewW;
+      const screenY = smoothHandY * viewH;
+      airCursor.style.display = 'block';
+      airCursor.style.left = `${screenX}px`;
+      airCursor.style.top = `${screenY}px`;
+      state.airCursorActive = true;
+
+      const el = document.elementFromPoint(screenX, screenY);
+      const row = el ? el.closest('[data-air-slider]') : null;
+      const toggle = el ? el.closest('[data-toggle]') : null;
+      document.querySelectorAll('.ctrl-row.air-hover').forEach(r => r.classList.remove('air-hover'));
+
+      if (row) {
+        row.classList.add('air-hover');
+        const rect = row.getBoundingClientRect();
+        const rel = clamp((screenX - rect.left - 12) / Math.max(rect.width - 24, 40), 0, 1);
+        const key = row.dataset.airSlider;
+        if (key === 'timeSpeed') setTimeSpeed(rel * 5, true);
+        else if (key === 'atmoIntensity') setAtmoIntensity(rel * 1.6, true);
+        else if (key === 'planetScale') setPlanetScale(0.6 + rel * 1.2, true);
+        else if (key === 'exposure') setExposure(0.6 + rel * 1.2, true);
+        else if (key === 'vrIpd') {
+          state.vrIpd = Math.round(52 + rel * 24);
+          document.getElementById('rngIpd').value = state.vrIpd;
+          document.getElementById('valIpd').textContent = `${state.vrIpd} mm`;
+        } else if (key === 'vrFov') {
+          state.vrFov = Math.round(65 + rel * 40);
+          document.getElementById('rngFov').value = state.vrFov;
+          document.getElementById('valFov').textContent = `${state.vrFov}°`;
+        }
+        airCursor.classList.add('pinching');
+        return;
+      } else if (toggle) {
+        airCursor.classList.remove('pinching');
+        if (airDwellTarget !== toggle) {
+          airDwellTarget = toggle;
+          airDwellStart = now;
+        }
+        const dp = clamp((now - airDwellStart) / 680, 0, 1);
+        document.getElementById('airDwellArc').style.strokeDashoffset = `${94.2 * (1 - dp)}`;
+        if (dp >= 1) {
+          toggle.click();
+          airDwellStart = now + 900;
+        }
+        return;
+      } else {
+        airDwellTarget = null;
+        document.getElementById('airDwellArc').style.strokeDashoffset = '94.2';
+        airCursor.classList.remove('pinching');
+      }
+    } else {
+      airCursor.style.display = 'none';
+      state.airCursorActive = false;
+    }
+
+    // Main Continuous Finger Actions
+    if (state.fingerAction === 'explore') {
+      const dx = smoothHandX - prevHandX;
+      const dy = smoothHandY - prevHandY;
+      if (count === 1) {
+        cam.targetYaw -= dx * 5.2;
+        cam.targetPitch = clamp(cam.targetPitch + dy * 3.4, -1.3, 1.3);
+        showFingerToast(1, 'Esplora · Ruota Camera', `${Math.round(sx * 360)}°`, sx);
+      } else if (count === 2) {
+        const minD = state.focusId === 'overview' ? 25 : 2.2;
+        const maxD = state.focusId === 'overview' ? 220 : 48;
+        cam.targetDist = lerp(maxD, minD, sx);
+        showFingerToast(2, 'Esplora · Zoom Camera', `${Math.round(sx * 100)}%`, sx);
+      } else if (count === 3) {
+        setAtmoIntensity(sx * 1.6, true);
+      } else if (count === 4) {
+        setPlanetScale(0.6 + sx * 1.2, true);
+      }
+    } else {
+      // Direct Settings Modification Mode
+      if (count === 1) {
+        setExposure(0.6 + sx * 1.2, true);
+      } else if (count === 2) {
+        setTimeSpeed(sx * 5.0, true);
+      } else if (count === 3) {
+        setAtmoIntensity(sx * 1.6, true);
+      } else if (count === 4) {
+        setPlanetScale(0.6 + sx * 1.2, true);
+      }
+    }
+  }
+
+  // --- ENGINE A: Pure-JS Camera Computer Vision Hand & Finger Detector ---
+  async function startCamera() {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      document.getElementById('camStateText').textContent = 'Fotocamera non supportata: usa Multi-Touch o Simulatore';
+      return false;
+    }
+    try {
+      stopCamera();
+      camStream = await navigator.mediaDevices.getUserMedia({
+        video: {
+          facingMode: state.camFacing,
+          width: { ideal: 320 },
+          height: { ideal: 240 },
+          frameRate: { ideal: 30 }
+        },
+        audio: false
+      });
+      camVideo.srcObject = camStream;
+      await camVideo.play();
+      state.camActive = true;
+      state.fingerEnabled = true;
+      cvBgFrame = null;
+      document.getElementById('btnCamToggle').textContent = 'Ferma Fotocamera';
+      document.getElementById('camStateText').textContent = 'Mostra la mano (0–5 dita)';
+      document.getElementById('vrFingerBtn').classList.add('active');
+      updateCamPipVisibility();
+      return true;
+    } catch (err) {
+      console.warn('Camera denied/error:', err);
+      document.getElementById('camStateText').textContent = 'Permesso negato o nessuna webcam · Prova il Simulatore';
+      return false;
+    }
+  }
+
+  function stopCamera() {
+    if (camStream) {
+      camStream.getTracks().forEach(t => t.stop());
+      camStream = null;
+    }
+    state.camActive = false;
+    document.getElementById('btnCamToggle').textContent = 'Avvia Fotocamera';
+    document.getElementById('camStateText').textContent = 'Fotocamera spenta';
+    document.getElementById('vrFingerBtn').classList.remove('active');
+    applyFingerControl(0, 0.5, 0.5, false, 'Camera');
+    updateCamPipVisibility();
+  }
+
+  function calibrateBackground() {
+    if (!state.camActive || camVideo.readyState < 2) {
+      document.getElementById('camStateText').textContent = 'Avvia prima la fotocamera';
+      return;
+    }
+    cvCtx.save();
+    if (state.camFacing === 'user') { cvCtx.translate(CV_W, 0); cvCtx.scale(-1, 1); }
+    cvCtx.drawImage(camVideo, 0, 0, CV_W, CV_H);
+    cvCtx.restore();
+    const img = cvCtx.getImageData(0, 0, CV_W, CV_H).data;
+    cvBgFrame = new Uint8ClampedArray(img);
+    document.getElementById('camStateText').textContent = 'Sfondo calibrato! Mostra la mano';
+    showFingerToast(0, 'Fotocamera', 'Sfondo calibrato', 1);
+  }
+
+  function processCameraCV(now) {
+    if (!state.camActive || camVideo.readyState < 2) return;
+    if (now - lastCvTime < 34) return; // ~30Hz CV processing -> <2ms/frame, zero WebGL lag
+    lastCvTime = now;
+
+    // 1. Draw mirrored (front) or normal (rear VR) frame to CV buffer
+    cvCtx.save();
+    if (state.camFacing === 'user') { cvCtx.translate(CV_W, 0); cvCtx.scale(-1, 1); }
+    cvCtx.drawImage(camVideo, 0, 0, CV_W, CV_H);
+    cvCtx.restore();
+    const data = cvCtx.getImageData(0, 0, CV_W, CV_H).data;
+
+    // 2. Adaptive YCbCr + HSV Skin + Optional Background Subtraction
+    const sens = state.skinSens; // 0.5 .. 1.6
+    const cbMin = 74 - (sens - 1) * 14, cbMax = 132 + (sens - 1) * 14;
+    const crMin = 131 - (sens - 1) * 12, crMax = 179 + (sens - 1) * 14;
+    const bgThresh = 26 / sens;
+
+    for (let i = 0, p = 0; i < CV_W * CV_H; i++, p += 4) {
+      const r = data[p], g = data[p + 1], b = data[p + 2];
+      // Background subtraction check if calibrated
+      if (cvBgFrame) {
+        const diff = (Math.abs(r - cvBgFrame[p]) + Math.abs(g - cvBgFrame[p + 1]) + Math.abs(b - cvBgFrame[p + 2])) * 0.333;
+        if (diff < bgThresh) { cvMask[i] = 0; continue; }
+      }
+      // YCbCr skin model (inclusive across lighting & skin tones)
+      const Y  =  0.299 * r + 0.587 * g + 0.114 * b;
+      const Cb = 128 - 0.168736 * r - 0.331264 * g + 0.5 * b;
+      const Cr = 128 + 0.5 * r - 0.418688 * g - 0.081312 * b;
+      const isSkin = (Y > 42 && Cb >= cbMin && Cb <= cbMax && Cr >= crMin && Cr <= crMax && r > b * 0.96);
+      cvMask[i] = isSkin ? 1 : 0;
+    }
+
+    // 3. Fast 3x3 Morphological Opening (erode then dilate) to remove sensor speckle
+    for (let y = 1; y < CV_H - 1; y++) {
+      const row = y * CV_W;
+      for (let x = 1; x < CV_W - 1; x++) {
+        const idx = row + x;
+        const s = cvMask[idx] + cvMask[idx - 1] + cvMask[idx + 1] + cvMask[idx - CV_W] + cvMask[idx + CV_W];
+        cvTemp[idx] = s >= 4 ? 1 : 0;
+      }
+    }
+    for (let y = 1; y < CV_H - 1; y++) {
+      const row = y * CV_W;
+      for (let x = 1; x < CV_W - 1; x++) {
+        const idx = row + x;
+        const s = cvTemp[idx] | cvTemp[idx - 1] | cvTemp[idx + 1] | cvTemp[idx - CV_W] | cvTemp[idx + CV_W];
+        cvMask[idx] = s;
+      }
+    }
+
+    // 4. Connected Components -> Find Largest Hand Blob
+    cvLabel.fill(0);
+    let bestLabel = 0, bestArea = 0, labelId = 0;
+    for (let y = 2; y < CV_H - 2; y += 2) {
+      for (let x = 2; x < CV_W - 2; x += 2) {
+        const start = y * CV_W + x;
+        if (!cvMask[start] || cvLabel[start]) continue;
+        labelId++;
+        let head = 0, tail = 0;
+        cvQueue[tail++] = start;
+        cvLabel[start] = labelId;
+        while (head < tail) {
+          const cur = cvQueue[head++];
+          const cx = cur % CV_W, cy = (cur / CV_W) | 0;
+          if (cx > 1 && cvMask[cur - 1] && !cvLabel[cur - 1]) { cvLabel[cur - 1] = labelId; cvQueue[tail++] = cur - 1; }
+          if (cx < CV_W - 2 && cvMask[cur + 1] && !cvLabel[cur + 1]) { cvLabel[cur + 1] = labelId; cvQueue[tail++] = cur + 1; }
+          if (cy > 1 && cvMask[cur - CV_W] && !cvLabel[cur - CV_W]) { cvLabel[cur - CV_W] = labelId; cvQueue[tail++] = cur - CV_W; }
+          if (cy < CV_H - 2 && cvMask[cur + CV_W] && !cvLabel[cur + CV_W]) { cvLabel[cur + CV_W] = labelId; cvQueue[tail++] = cur + CV_W; }
+        }
+        if (tail > bestArea) { bestArea = tail; bestLabel = labelId; }
+      }
+    }
+
+    // Render camera preview background
+    const drawPreview = (ctx, W, H, palmX, palmY, palmR, tips, hasHand) => {
+      ctx.save();
+      if (state.camFacing === 'user') { ctx.translate(W, 0); ctx.scale(-1, 1); }
+      ctx.drawImage(camVideo, 0, 0, W, H);
+      ctx.restore();
+      ctx.fillStyle = 'rgba(4, 8, 16, 0.34)';
+      ctx.fillRect(0, 0, W, H);
+
+      if (!hasHand) return;
+      const sx = W / CV_W, sy = H / CV_H;
+      // Draw subtle segmented hand tint
+      ctx.fillStyle = 'rgba(91, 197, 232, 0.24)';
+      for (let y = 0; y < CV_H; y += 2) {
+        const row = y * CV_W;
+        for (let x = 0; x < CV_W; x += 2) {
+          if (cvLabel[row + x] === bestLabel) ctx.fillRect(x * sx, y * sy, sx * 2.1, sy * 2.1);
+        }
+      }
+      // Draw inscribed palm circle
+      ctx.strokeStyle = 'rgba(230, 168, 76, 0.85)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(palmX * sx, palmY * sy, palmR * sx, 0, Math.PI * 2);
+      ctx.stroke();
+
+      // Draw skeleton rays & fingertip dots
+      for (let i = 0; i < tips.length; i++) {
+        const t = tips[i];
+        ctx.strokeStyle = 'rgba(91, 197, 232, 0.9)';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(palmX * sx, palmY * sy);
+        ctx.lineTo(t.x * sx, t.y * sy);
+        ctx.stroke();
+
+        ctx.fillStyle = '#e6a84c';
+        ctx.beginPath();
+        ctx.arc(t.x * sx, t.y * sy, 5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 1.4;
+        ctx.stroke();
+      }
+    };
+
+    if (bestArea < 360) {
+      drawPreview(camCtx, camPreview.width, camPreview.height, 0, 0, 0, [], false);
+      if (document.getElementById('camPip').classList.contains('visible')) {
+        drawPreview(camPipCtx, camPipCanvas.width, camPipCanvas.height, 0, 0, 0, [], false);
+      }
+      fingerHistory.length = 0;
+      applyFingerControl(0, 0.5, 0.5, false, 'Camera');
+      return;
+    }
+
+    // 5. Two-Pass Chamfer Distance Transform inside hand blob -> Exact Palm Center & Inscribed Palm Radius!
+    cvDist.fill(0);
+    for (let y = 1; y < CV_H - 1; y++) {
+      const row = y * CV_W;
+      for (let x = 1; x < CV_W - 1; x++) {
+        const idx = row + x;
+        if (cvLabel[idx] === bestLabel) {
+          cvDist[idx] = 1 + Math.min(cvDist[idx - 1], cvDist[idx - CV_W]);
+        }
+      }
+    }
+    let palmR = 0, palmX = CV_W * 0.5, palmY = CV_H * 0.5;
+    for (let y = CV_H - 2; y >= 1; y--) {
+      const row = y * CV_W;
+      for (let x = CV_W - 2; x >= 1; x--) {
+        const idx = row + x;
+        if (cvLabel[idx] === bestLabel) {
+          const d = Math.min(cvDist[idx], 1 + Math.min(cvDist[idx + 1], cvDist[idx + CV_W]));
+          cvDist[idx] = d;
+          if (d > palmR) { palmR = d; palmX = x; palmY = y; }
+        }
+      }
+    }
+
+    // 6. Angular Radial Profile around Palm Center (72 sectors -> super fast & immune to contour noise!)
+    const SECTORS = 72;
+    const maxR = new Float32Array(SECTORS);
+    const tipX = new Float32Array(SECTORS);
+    const tipY = new Float32Array(SECTORS);
+    for (let y = 1; y < CV_H - 1; y++) {
+      const row = y * CV_W;
+      for (let x = 1; x < CV_W - 1; x++) {
+        const idx = row + x;
+        if (cvLabel[idx] !== bestLabel) continue;
+        // Boundary pixels only
+        if (cvLabel[idx - 1] === bestLabel && cvLabel[idx + 1] === bestLabel &&
+            cvLabel[idx - CV_W] === bestLabel && cvLabel[idx + CV_W] === bestLabel) continue;
+        const dx = x - palmX, dy = y - palmY;
+        const dist = Math.hypot(dx, dy);
+        // Exclude wrist area directly below palm center
+        if (dy > palmR * 0.72 && Math.abs(dx) < palmR * 1.05) continue;
+        let ang = Math.atan2(dy, dx); // -PI..PI
+        if (ang < 0) ang += Math.PI * 2;
+        const bin = Math.min(SECTORS - 1, Math.floor((ang / (Math.PI * 2)) * SECTORS));
+        if (dist > maxR[bin]) {
+          maxR[bin] = dist;
+          tipX[bin] = x;
+          tipY[bin] = y;
+        }
+      }
+    }
+
+    // Smooth radial profile (3-tap circular average) & find finger peaks
+    const smoothR = new Float32Array(SECTORS);
+    for (let i = 0; i < SECTORS; i++) {
+      const prev = maxR[(i + SECTORS - 1) % SECTORS];
+      const next = maxR[(i + 1) % SECTORS];
+      smoothR[i] = (prev + maxR[i] * 2 + next) * 0.25;
+    }
+
+    const minFingerLen = Math.max(palmR * 1.52, 14);
+    const rawTips = [];
+    for (let i = 0; i < SECTORS; i++) {
+      const r = smoothR[i];
+      if (r < minFingerLen) continue;
+      const p1 = smoothR[(i + SECTORS - 1) % SECTORS];
+      const p2 = smoothR[(i + SECTORS - 2) % SECTORS];
+      const n1 = smoothR[(i + 1) % SECTORS];
+      const n2 = smoothR[(i + 2) % SECTORS];
+      if (r >= p1 && r >= n1 && r > p2 * 0.99 && r > n2 * 0.99) {
+        // Ensure peaks are angularly separated by at least 4 sectors (~20°)
+        const prevTip = rawTips[rawTips.length - 1];
+        if (prevTip && Math.abs(i - prevTip.bin) < 4) {
+          if (r > prevTip.r) {
+            prevTip.bin = i; prevTip.r = r; prevTip.x = tipX[i]; prevTip.y = tipY[i];
+          }
+        } else {
+          rawTips.push({ bin: i, r, x: tipX[i], y: tipY[i] });
+        }
+      }
+    }
+
+    // Wrap-around merge check between first & last sector
+    if (rawTips.length > 1 && (SECTORS - rawTips[rawTips.length - 1].bin + rawTips[0].bin) < 4) {
+      if (rawTips[rawTips.length - 1].r > rawTips[0].r) rawTips.shift();
+      else rawTips.pop();
+    }
+
+    // Keep up to 5 strongest fingertips
+    rawTips.sort((a, b) => b.r - a.r);
+    const tips = rawTips.slice(0, 5);
+    const rawCount = tips.length;
+
+    // 7. Rolling mode filter over last 6 frames for rock-solid zero-flicker count
+    fingerHistory.push(rawCount);
+    if (fingerHistory.length > 6) fingerHistory.shift();
+    const histCounts = [0, 0, 0, 0, 0, 0];
+    for (const c of fingerHistory) histCounts[c]++;
+    let stableCount = rawCount, maxVote = 0;
+    for (let c = 0; c <= 5; c++) {
+      if (histCounts[c] > maxVote) { maxVote = histCounts[c]; stableCount = c; }
+    }
+
+    // Control point: highest fingertip if 1 finger pointed, else palm center
+    let ctrlX = palmX / CV_W;
+    let ctrlY = palmY / CV_H;
+    if (stableCount === 1 && tips.length > 0) {
+      ctrlX = tips[0].x / CV_W;
+      ctrlY = tips[0].y / CV_H;
+    }
+
+    drawPreview(camCtx, camPreview.width, camPreview.height, palmX, palmY, palmR, tips, true);
+    if (document.getElementById('camPip').classList.contains('visible')) {
+      drawPreview(camPipCtx, camPipCanvas.width, camPipCanvas.height, palmX, palmY, palmR, tips, true);
+    }
+
+    applyFingerControl(stableCount, ctrlX, ctrlY, true, 'Camera');
+  }
+
+  /* =========================================================================
+     12. ENGINE B: MULTI-TOUCH FINGER DETECTOR + MOUSE / KEYBOARD NAVIGATION
+     ========================================================================= */
+  const activeTouches = new Map();
+  let isDragging = false;
+  let dragStartX = 0, dragStartY = 0, lastPtrX = 0, lastPtrY = 0;
+  let dragMoved = false;
+  let lastPinchDist = 0;
+  let touchSwipeOriginX = 0, touchSwipeTriggered = false;
+
+  glCanvas.addEventListener('pointerdown', (e) => {
+    glCanvas.setPointerCapture(e.pointerId);
+    activeTouches.set(e.pointerId, { x: e.clientX, y: e.clientY, type: e.pointerType });
+
+    if (activeTouches.size === 1) {
+      isDragging = true;
+      dragMoved = false;
+      dragStartX = lastPtrX = e.clientX;
+      dragStartY = lastPtrY = e.clientY;
+    } else if (activeTouches.size === 2) {
+      const pts = Array.from(activeTouches.values());
+      lastPinchDist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+    }
+    if (activeTouches.size >= 3) {
+      let cx = 0;
+      activeTouches.forEach(p => { cx += p.x; });
+      touchSwipeOriginX = cx / activeTouches.size;
+      touchSwipeTriggered = false;
+    }
+  });
+
+  glCanvas.addEventListener('pointermove', (e) => {
+    if (!activeTouches.has(e.pointerId)) return;
+    activeTouches.set(e.pointerId, { x: e.clientX, y: e.clientY, type: e.pointerType });
+    const count = activeTouches.size;
+    const pts = Array.from(activeTouches.values());
+
+    // Compute average finger centroid
+    let avgX = 0, avgY = 0;
+    for (const p of pts) { avgX += p.x; avgY += p.y; }
+    avgX /= count; avgY /= count;
+
+    // If Touch Finger-Settings Mode is active on touchscreen (or 3..5 fingers anywhere!)
+    const isTouchPtr = e.pointerType === 'touch';
+    if ((isTouchPtr && state.fingerSource === 'touch' && state.fingerEnabled) || count >= 3) {
+      const clampedC = Math.min(5, count);
+      const nx = clamp(avgX / Math.max(viewW, 1), 0, 1);
+      const ny = clamp(avgY / Math.max(viewH, 1), 0, 1);
+      if (clampedC === 5 && !touchSwipeTriggered && Math.abs(avgX - touchSwipeOriginX) > 45) {
+        touchSwipeTriggered = true;
+        cyclePlanet(avgX > touchSwipeOriginX ? 1 : -1);
+      } else {
+        applyFingerControl(clampedC, nx, ny, true, 'Touch');
+      }
+      return;
+    }
+
+    if (count === 1 && isDragging) {
+      const dx = e.clientX - lastPtrX;
+      const dy = e.clientY - lastPtrY;
+      if (Math.hypot(e.clientX - dragStartX, e.clientY - dragStartY) > 6) dragMoved = true;
+      cam.targetYaw -= dx * 0.0068;
+      cam.targetPitch = clamp(cam.targetPitch + dy * 0.0058, -1.42, 1.42);
+      lastPtrX = e.clientX;
+      lastPtrY = e.clientY;
+    } else if (count === 2) {
+      const d = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+      if (lastPinchDist > 0) {
+        const ratio = lastPinchDist / Math.max(d, 10);
+        const minD = state.focusId === 'overview' ? 22 : 1.9;
+        cam.targetDist = clamp(cam.targetDist * ratio, minD, 250);
+      }
+      lastPinchDist = d;
+      dragMoved = true;
+    }
+  });
+
+  function handlePointerEnd(e) {
+    const wasSingleTap = activeTouches.size === 1 && !dragMoved;
+    activeTouches.delete(e.pointerId);
+    if (activeTouches.size === 0) {
+      isDragging = false;
+      if (!state.camActive && !simDragging) {
+        applyFingerControl(0, 0.5, 0.5, false, 'Touch');
+      }
+    }
+    if (wasSingleTap && state.mode !== 'vr') {
+      pickPlanetAtScreen(e.clientX, e.clientY);
+    }
+  }
+  glCanvas.addEventListener('pointerup', handlePointerEnd);
+  glCanvas.addEventListener('pointercancel', handlePointerEnd);
+
+  glCanvas.addEventListener('wheel', (e) => {
+    e.preventDefault();
+    const factor = Math.exp(e.deltaY * 0.0011);
+    const minD = state.focusId === 'overview' ? 22 : 1.9;
+    cam.targetDist = clamp(cam.targetDist * factor, minD, 250);
+  }, { passive: false });
+
+  // Screen-space planet picking on click/tap
+  const tmpProj = new Float32Array(3);
+  function pickPlanetAtScreen(sx, sy) {
+    let bestId = null, bestDist = 42;
+    for (const p of PLANETS) {
+      const pos = state.positions[p.id];
+      if (!pos) continue;
+      projectPoint(tmpProj, pos[0], pos[1], pos[2], cam.vp, viewW, viewH);
+      if (tmpProj[2] <= 0) continue;
+      const d = Math.hypot(tmpProj[0] - sx, tmpProj[1] - sy);
+      if (d < bestDist) { bestDist = d; bestId = p.id; }
+    }
+    if (bestId) focusBody(bestId);
+  }
+
+  // --- ENGINE C: Interactive Virtual Finger Simulator (Works on any Desktop without webcam!) ---
+  let simFingers = 2;
+  let simDragging = false;
+  const simPad = document.getElementById('simPad');
+  const simDot = document.getElementById('simDot');
+
+  function updateSimPad(clientX, clientY) {
+    const rect = simPad.getBoundingClientRect();
+    const nx = clamp((clientX - rect.left) / rect.width, 0, 1);
+    const ny = clamp((clientY - rect.top) / rect.height, 0, 1);
+    simDot.style.display = 'block';
+    simDot.style.left = `${nx * 100}%`;
+    simDot.style.top = `${ny * 100}%`;
+    // Map full pad width [0..1] into the active finger band [0.14..0.86]
+    applyFingerControl(simFingers, 0.14 + nx * 0.72, ny, true, 'Sim');
+  }
+
+  simPad.addEventListener('pointerdown', (e) => {
+    simPad.setPointerCapture(e.pointerId);
+    simDragging = true;
+    state.fingerEnabled = true;
+    updateSimPad(e.clientX, e.clientY);
+  });
+  simPad.addEventListener('pointermove', (e) => {
+    if (!simDragging) return;
+    updateSimPad(e.clientX, e.clientY);
+  });
+  const endSim = () => {
+    if (!simDragging) return;
+    simDragging = false;
+    simDot.style.display = 'none';
+    applyFingerControl(0, 0.5, 0.5, false, 'Sim');
+  };
+  simPad.addEventListener('pointerup', endSim);
+  simPad.addEventListener('pointercancel', endSim);
+
+  // Keyboard shortcuts
+  window.addEventListener('keydown', (e) => {
+    if (e.target.tagName === 'INPUT') return;
+    if (e.code === 'Space') { e.preventDefault(); togglePause(); }
+    else if (e.code === 'ArrowRight') cyclePlanet(1);
+    else if (e.code === 'ArrowLeft') cyclePlanet(-1);
+    else if (e.key === 'f' || e.key === 'F') toggleFullscreen(state.mode === 'vr');
+    else if (e.key >= '0' && e.key <= '5') {
+      simFingers = Number(e.key);
+      document.querySelectorAll('#simNumRow .fnum-btn').forEach(b => b.classList.toggle('active', Number(b.dataset.n) === simFingers));
+      if (simFingers === 0) togglePause();
+      else if (simFingers === 5) cyclePlanet(1);
+      else showFingerToast(simFingers, 'Simulatore Dita', `${simFingers} ${simFingers === 1 ? 'dito selezionato' : 'dita selezionate'}`, simFingers / 5);
+    }
+  });
+
+  /* =========================================================================
+     13. 2D BIOMETRIC FINGER & TOUCH VISUALIZER OVERLAY
+     ========================================================================= */
+  function renderFingerOverlay() {
+    const W = fxCanvas.width, H = fxCanvas.height;
+    const scaleX = W / Math.max(viewW, 1), scaleY = H / Math.max(viewH, 1);
+    fxCtx.clearRect(0, 0, W, H);
+
+    // Draw live multi-touch finger rings & connecting telemetry polygon
+    if (activeTouches.size > 0) {
+      const pts = Array.from(activeTouches.values());
+      if (pts.length >= 2) {
+        fxCtx.strokeStyle = 'rgba(91, 197, 232, 0.42)';
+        fxCtx.lineWidth = 1.6 * scaleX;
+        fxCtx.beginPath();
+        for (let i = 0; i < pts.length; i++) {
+          const x = pts[i].x * scaleX, y = pts[i].y * scaleY;
+          if (i === 0) fxCtx.moveTo(x, y); else fxCtx.lineTo(x, y);
+        }
+        if (pts.length > 2) fxCtx.closePath();
+        fxCtx.stroke();
+      }
+      pts.forEach((p, idx) => {
+        const x = p.x * scaleX, y = p.y * scaleY;
+        const r = 26 * scaleX;
+        fxCtx.strokeStyle = pts.length >= 3 ? '#e6a84c' : '#5bc5e8';
+        fxCtx.lineWidth = 2.2 * scaleX;
+        fxCtx.beginPath();
+        fxCtx.arc(x, y, r, 0, Math.PI * 2);
+        fxCtx.stroke();
+
+        fxCtx.fillStyle = 'rgba(91, 197, 232, 0.14)';
+        fxCtx.beginPath();
+        fxCtx.arc(x, y, r * 0.62, 0, Math.PI * 2);
+        fxCtx.fill();
+
+        fxCtx.fillStyle = '#f3f0ea';
+        fxCtx.font = `600 ${Math.round(11 * scaleX)}px monospace`;
+        fxCtx.fillText(`D${idx + 1}`, x + r + 5 * scaleX, y + 4 * scaleY);
+      });
+    }
+  }
+
+  /* =========================================================================
+     14. UI EVENT LISTENERS & MODAL BINDING
+     ========================================================================= */
+  // Recommend appropriate mode card in startup modal
+  const recCard = document.getElementById(isMobileDevice ? 'pickPhone' : 'pickDesktop');
+  recCard.classList.add('recommended');
+  const badge = document.createElement('span');
+  badge.className = 'rec-tag';
+  badge.textContent = 'Consigliato';
+  recCard.appendChild(badge);
+
+  document.querySelectorAll('.mode-choice').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const picked = btn.dataset.pick;
+      setMode(picked);
+      document.getElementById('modeModal').classList.add('hidden');
+      if (picked === 'vr') {
+        toggleGyroscope(true);
+      }
+      if (document.getElementById('chkStartFingers').checked) {
+        if (picked === 'vr') {
+          startCamera();
+        } else {
+          setDrawerOpen(true, 'fingers');
+        }
+      }
+    });
+  });
+
+  // Top bar mode switcher
+  document.querySelectorAll('.mode-btn').forEach(btn => {
+    btn.addEventListener('click', () => setMode(btn.dataset.mode));
+  });
+
+  document.getElementById('topSettingsBtn').addEventListener('click', () => {
+    if (state.drawerOpen && state.drawerTab === 'settings') setDrawerOpen(false);
+    else setDrawerOpen(true, 'settings');
+  });
+
+  document.getElementById('topFingerBtn').addEventListener('click', () => {
+    if (state.drawerOpen && state.drawerTab === 'fingers') setDrawerOpen(false);
+    else setDrawerOpen(true, 'fingers');
+  });
+
+  document.getElementById('topFsBtn').addEventListener('click', () => toggleFullscreen(false));
+  document.getElementById('closeDrawerBtn').addEventListener('click', () => setDrawerOpen(false));
+  document.getElementById('closeInfoBtn').addEventListener('click', () => setInfoOpen(false));
+  document.getElementById('openInfoBtn').addEventListener('click', () => setInfoOpen(true));
+  document.getElementById('camPip').addEventListener('click', () => setDrawerOpen(true, 'fingers'));
+
+  document.querySelectorAll('.drawer-tab').forEach(btn => {
+    btn.addEventListener('click', () => setDrawerTab(btn.dataset.tab));
+  });
+
+  // VR top bar controls
+  document.getElementById('vrExitBtn').addEventListener('click', () => setMode(isMobileDevice ? 'phone' : 'desktop'));
+  document.getElementById('vrPrevBtn').addEventListener('click', () => cyclePlanet(-1));
+  document.getElementById('vrNextBtn').addEventListener('click', () => cyclePlanet(1));
+  document.getElementById('vrGyroBtn').addEventListener('click', () => toggleGyroscope());
+  document.getElementById('vrFingerBtn').addEventListener('click', () => {
+    if (state.camActive) stopCamera();
+    else startCamera();
+  });
+  document.getElementById('vrSettingsBtn').addEventListener('click', () => {
+    setMode(isMobileDevice ? 'phone' : 'desktop');
+    setDrawerOpen(true, 'settings');
+  });
+  document.getElementById('vrFsBtn').addEventListener('click', () => toggleFullscreen(true));
+
+  // Settings sliders
+  document.getElementById('rngSpeed').addEventListener('input', (e) => setTimeSpeed(parseFloat(e.target.value)));
+  document.getElementById('rngAtmo').addEventListener('input', (e) => setAtmoIntensity(parseFloat(e.target.value)));
+  document.getElementById('rngScale').addEventListener('input', (e) => setPlanetScale(parseFloat(e.target.value)));
+  document.getElementById('rngExposure').addEventListener('input', (e) => setExposure(parseFloat(e.target.value)));
+  document.getElementById('rngIpd').addEventListener('input', (e) => {
+    state.vrIpd = parseInt(e.target.value, 10);
+    document.getElementById('valIpd').textContent = `${state.vrIpd} mm`;
+  });
+  document.getElementById('rngFov').addEventListener('input', (e) => {
+    state.vrFov = parseInt(e.target.value, 10);
+    document.getElementById('valFov').textContent = `${state.vrFov}°`;
+  });
+
+  document.getElementById('btnVrMask').addEventListener('click', (e) => {
+    state.vrMask = !state.vrMask;
+    e.currentTarget.classList.toggle('active', state.vrMask);
+    e.currentTarget.textContent = `Maschera Lenti VR: ${state.vrMask ? 'ON' : 'OFF'}`;
+    document.getElementById('vrEyeLeft').classList.toggle('masked', state.vrMask);
+    document.getElementById('vrEyeRight').classList.toggle('masked', state.vrMask);
+  });
+
+  document.getElementById('btnVrRecenter').addEventListener('click', () => {
+    state.gyroBaseAlpha = null;
+    state.gyroBaseBeta = null;
+    state.gyroYaw = 0;
+    state.gyroPitch = 0;
+    showFingerToast(0, 'VR Phone', 'Vista ricentrata', 1);
+  });
+
+  // Quality selector
+  document.querySelectorAll('#qualityGroup .seg-opt').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const q = btn.dataset.q;
+      state.qualityPreset = q;
+      document.querySelectorAll('#qualityGroup .seg-opt').forEach(b => b.classList.toggle('active', b === btn));
+      document.getElementById('valQuality').textContent = q === 'auto' ? 'Auto' : QUALITY_CONFIGS[q].label;
+      if (q !== 'auto') applyQuality(q);
+    });
+  });
+
+  // Toggles
+  document.querySelectorAll('[data-toggle]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const key = btn.dataset.toggle;
+      if (key === 'gyroEnabled') { toggleGyroscope(); return; }
+      state[key] = !state[key];
+      btn.classList.toggle('on', state[key]);
+      if (key === 'showLabels' && !state.showLabels) {
+        for (const id in labelEls) labelEls[id].style.opacity = '0';
+      }
+    });
+  });
+
+  // Finger control tab bindings
+  function selectFingerSource(src) {
+    state.fingerSource = src;
+    document.querySelectorAll('#fingerSourceGroup .seg-opt').forEach(b => b.classList.toggle('active', b.dataset.src === src));
+    document.getElementById('srcCameraPanel').style.display = src === 'camera' ? 'flex' : 'none';
+    document.getElementById('srcTouchPanel').style.display = src === 'touch' ? 'flex' : 'none';
+    document.getElementById('srcSimPanel').style.display = src === 'sim' ? 'flex' : 'none';
+    if (src === 'touch') {
+      state.fingerEnabled = true;
+      document.getElementById('topFingerBtn').classList.add('active');
+    } else if (src === 'sim') {
+      state.fingerEnabled = true;
+    }
+  }
+
+  document.querySelectorAll('#fingerSourceGroup .seg-opt').forEach(btn => {
+    btn.addEventListener('click', () => selectFingerSource(btn.dataset.src));
+  });
+
+  document.querySelectorAll('#fingerActionGroup .seg-opt').forEach(btn => {
+    btn.addEventListener('click', () => {
+      state.fingerAction = btn.dataset.fa;
+      document.querySelectorAll('#fingerActionGroup .seg-opt').forEach(b => b.classList.toggle('active', b === btn));
+      document.getElementById('valFingerAction').textContent = state.fingerAction === 'settings' ? 'Impostazioni' : 'Esplora 3D';
+    });
+  });
+
+  document.getElementById('btnCamToggle').addEventListener('click', () => {
+    if (state.camActive) stopCamera();
+    else startCamera();
+  });
+
+  document.getElementById('btnCamFacing').addEventListener('click', (e) => {
+    state.camFacing = state.camFacing === 'user' ? 'environment' : 'user';
+    e.currentTarget.textContent = state.camFacing === 'user' ? 'Frontale' : 'Posteriore (VR)';
+    if (state.camActive) startCamera();
+  });
+
+  document.getElementById('btnCamCalib').addEventListener('click', calibrateBackground);
+
+  document.getElementById('rngSkinSens').addEventListener('input', (e) => {
+    state.skinSens = parseFloat(e.target.value);
+    document.getElementById('valSkinSens').textContent = state.skinSens < 0.85 ? 'Bassa' : (state.skinSens > 1.2 ? 'Alta' : 'Media');
+  });
+
+  document.querySelectorAll('#simNumRow .fnum-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      simFingers = Number(btn.dataset.n);
+      document.querySelectorAll('#simNumRow .fnum-btn').forEach(b => b.classList.toggle('active', b === btn));
+      if (simFingers === 0) togglePause();
+      else if (simFingers === 5) cyclePlanet(1);
+    });
+  });
+
+  /* =========================================================================
+     15. WEBGL UNIFORM LOCATION CACHE & ZERO-ALLOCATION RENDERER
+     ========================================================================= */
+  function cacheLocs(prog, attribs, uniforms) {
+    const o = { prog, a: {}, u: {} };
+    for (const a of attribs) o.a[a] = gl.getAttribLocation(prog, a);
+    for (const u of uniforms) o.u[u] = gl.getUniformLocation(prog, u);
+    return o;
+  }
+
+  const L = {
+    sky: cacheLocs(progSky, ['aPos', 'aUv'], ['uViewProj', 'uCamPos', 'uSkyTex']),
+    pts: cacheLocs(progPoints, ['aPos', 'aCol', 'aSize'], ['uViewProj', 'uOffset', 'uRotY', 'uPointScale', 'uAlpha']),
+    line: cacheLocs(progLine, ['aPos'], ['uViewProj', 'uColor']),
+    sun: cacheLocs(progSun, ['aPos', 'aNorm'], ['uModel', 'uViewProj', 'uCamPos', 'uTime', 'uExposure']),
+    corona: cacheLocs(progCorona, ['aPos'], ['uViewProj', 'uRight', 'uUp', 'uSize', 'uTime', 'uIntensity']),
+    planet: cacheLocs(progPlanet, ['aPos', 'aNorm', 'aUv'], [
+      'uModel', 'uViewProj', 'uTex', 'uCloudTex', 'uCamPos', 'uSunPos', 'uSunDirLocal',
+      'uAtmoColor', 'uAtmoStrength', 'uAtmoScale', 'uBumpStrength', 'uExposure',
+      'uTime', 'uIsEarth', 'uShowClouds', 'uHasRings', 'uRingInner', 'uRingOuter'
+    ]),
+    atmo: cacheLocs(progAtmo, ['aPos', 'aNorm'], ['uModel', 'uViewProj', 'uCamPos', 'uSunPos', 'uAtmoColor', 'uIntensity']),
+    rings: cacheLocs(progRings, ['aPos', 'aUv'], ['uModel', 'uViewProj', 'uSunDirLocal', 'uStyle', 'uExposure'])
+  };
+
+  const mModel = new Float32Array(16);
+  const vSunDirLocal = new Float32Array(3);
+  const vMoonPos = new Float32Array(3);
+  const vZero = new Float32Array([0, 0, 0]);
+  const vSunOrigin = new Float32Array([0, 0, 0]);
+
+  function bindSphereAttribs(locPos, locNorm, locUv) {
+    gl.bindBuffer(gl.ARRAY_BUFFER, sphereMesh.vbo);
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, sphereMesh.ibo);
+    if (locPos >= 0)  { gl.enableVertexAttribArray(locPos);  gl.vertexAttribPointer(locPos, 3, gl.FLOAT, false, 32, 0); }
+    if (locNorm >= 0) { gl.enableVertexAttribArray(locNorm); gl.vertexAttribPointer(locNorm, 3, gl.FLOAT, false, 32, 12); }
+    if (locUv >= 0)   { gl.enableVertexAttribArray(locUv);   gl.vertexAttribPointer(locUv, 2, gl.FLOAT, false, 32, 24); }
+  }
+
+  function renderEye(eyePos, viewProj, camRight, camUp, vpW, vpH) {
+    const qCfg = QUALITY_CONFIGS[state.activeQuality] || QUALITY_CONFIGS.high;
+
+    // 1. Skybox Milky Way Dome (single-lookup baked nebula texture, depth write off)
+    gl.disable(gl.DEPTH_TEST);
+    gl.depthMask(false);
+    gl.disable(gl.BLEND);
+    gl.enable(gl.CULL_FACE);
+    gl.cullFace(gl.FRONT);
+    gl.useProgram(L.sky.prog);
+    bindSphereAttribs(L.sky.a.aPos, -1, L.sky.a.aUv);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, textures[13]);
+    gl.uniform1i(L.sky.u.uSkyTex, 0);
+    gl.uniformMatrix4fv(L.sky.u.uViewProj, false, viewProj);
+    gl.uniform3fv(L.sky.u.uCamPos, eyePos);
+    gl.drawElements(gl.TRIANGLES, sphereMesh.count, gl.UNSIGNED_SHORT, 0);
+
+    // 2. Crisp Blackbody Starfield (additive point sprites)
+    gl.enable(gl.BLEND);
+    gl.blendFunc(gl.SRC_ALPHA, gl.ONE);
+    gl.useProgram(L.pts.prog);
+    gl.bindBuffer(gl.ARRAY_BUFFER, starBuf);
+    gl.enableVertexAttribArray(L.pts.a.aPos);  gl.vertexAttribPointer(L.pts.a.aPos, 3, gl.FLOAT, false, 28, 0);
+    gl.enableVertexAttribArray(L.pts.a.aCol);  gl.vertexAttribPointer(L.pts.a.aCol, 3, gl.FLOAT, false, 28, 12);
+    gl.enableVertexAttribArray(L.pts.a.aSize); gl.vertexAttribPointer(L.pts.a.aSize, 1, gl.FLOAT, false, 28, 24);
+    gl.uniformMatrix4fv(L.pts.u.uViewProj, false, viewProj);
+    gl.uniform3fv(L.pts.u.uOffset, eyePos);
+    gl.uniform1f(L.pts.u.uRotY, 0.0);
+    gl.uniform1f(L.pts.u.uPointScale, Math.min(vpH / 460, 2.2));
+    gl.uniform1f(L.pts.u.uAlpha, 0.96);
+    gl.drawArrays(gl.POINTS, 0, starCount);
+
+    // Re-enable depth testing for 3D cosmos
+    gl.enable(gl.DEPTH_TEST);
+    gl.depthFunc(gl.LEQUAL);
+    gl.depthMask(true);
+    gl.cullFace(gl.BACK);
+
+    // 3. Orbital Lines
+    if (state.showOrbits) {
+      gl.depthMask(false);
+      gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+      gl.useProgram(L.line.prog);
+      gl.uniformMatrix4fv(L.line.u.uViewProj, false, viewProj);
+      for (const ol of orbitLines) {
+        gl.bindBuffer(gl.ARRAY_BUFFER, ol.vbo);
+        gl.enableVertexAttribArray(L.line.a.aPos);
+        gl.vertexAttribPointer(L.line.a.aPos, 3, gl.FLOAT, false, 0, 0);
+        const isSel = ol.id === state.focusId;
+        if (isSel) gl.uniform4f(L.line.u.uColor, 0.92, 0.68, 0.30, 0.68);
+        else gl.uniform4f(L.line.u.uColor, 0.52, 0.64, 0.80, 0.20);
+        gl.drawArrays(gl.LINE_LOOP, 0, ol.count);
+      }
+      gl.depthMask(true);
+    }
+
+    // 4. Main Asteroid Belt & Kuiper Dust Belt
+    if (state.showMoons) {
+      gl.depthMask(false);
+      gl.blendFunc(gl.SRC_ALPHA, gl.ONE);
+      gl.useProgram(L.pts.prog);
+      gl.bindBuffer(gl.ARRAY_BUFFER, asteroidBuf);
+      gl.enableVertexAttribArray(L.pts.a.aPos);  gl.vertexAttribPointer(L.pts.a.aPos, 3, gl.FLOAT, false, 28, 0);
+      gl.enableVertexAttribArray(L.pts.a.aCol);  gl.vertexAttribPointer(L.pts.a.aCol, 3, gl.FLOAT, false, 28, 12);
+      gl.enableVertexAttribArray(L.pts.a.aSize); gl.vertexAttribPointer(L.pts.a.aSize, 1, gl.FLOAT, false, 28, 24);
+      gl.uniformMatrix4fv(L.pts.u.uViewProj, false, viewProj);
+      gl.uniform3fv(L.pts.u.uOffset, vZero);
+      gl.uniform1f(L.pts.u.uRotY, state.simTime * 0.032);
+      gl.uniform1f(L.pts.u.uPointScale, Math.min(vpH / 380, 2.4));
+      gl.uniform1f(L.pts.u.uAlpha, 0.68);
+      gl.drawArrays(gl.POINTS, 0, asteroidCount);
+      gl.depthMask(true);
+    }
+
+    // 5. The Sun (Animated Boiling Plasma Sphere)
+    const sun = PLANETS[0];
+    const sunR = sun.radius * (0.85 + state.planetScale * 0.15);
+    gl.disable(gl.BLEND);
+    gl.useProgram(L.sun.prog);
+    bindSphereAttribs(L.sun.a.aPos, L.sun.a.aNorm, -1);
+    mat4ComposePlanet(mModel, 0, 0, 0, sun.tilt * DEG, state.simTime * sun.rotSpeed, sunR);
+    gl.uniformMatrix4fv(L.sun.u.uModel, false, mModel);
+    gl.uniformMatrix4fv(L.sun.u.uViewProj, false, viewProj);
+    gl.uniform3fv(L.sun.u.uCamPos, eyePos);
+    gl.uniform1f(L.sun.u.uTime, state.simTime);
+    gl.uniform1f(L.sun.u.uExposure, state.exposure);
+    gl.drawElements(gl.TRIANGLES, sphereMesh.count, gl.UNSIGNED_SHORT, 0);
+
+    // 6. All Planets & Moons (Opaque PBR Pass)
+    gl.useProgram(L.planet.prog);
+    bindSphereAttribs(L.planet.a.aPos, L.planet.a.aNorm, L.planet.a.aUv);
+    gl.uniformMatrix4fv(L.planet.u.uViewProj, false, viewProj);
+    gl.uniform3fv(L.planet.u.uCamPos, eyePos);
+    gl.uniform3fv(L.planet.u.uSunPos, vSunOrigin);
+    gl.uniform1f(L.planet.u.uAtmoScale, state.atmoIntensity);
+    gl.uniform1f(L.planet.u.uExposure, state.exposure);
+    gl.uniform1f(L.planet.u.uTime, state.simTime);
+    gl.uniform1f(L.planet.u.uShowClouds, state.showClouds ? 1.0 : 0.0);
+
+    // Bind Earth Cloud Atlas on Texture Unit 1 once
+    gl.activeTexture(gl.TEXTURE1);
+    gl.bindTexture(gl.TEXTURE_2D, textures[12]);
+    gl.uniform1i(L.planet.u.uCloudTex, 1);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.uniform1i(L.planet.u.uTex, 0);
+
+    for (let i = 1; i < PLANETS.length; i++) {
+      const p = PLANETS[i];
+      const pos = state.positions[p.id];
+      const pR = p.radius * state.planetScale;
+      const tiltRad = p.tilt * DEG;
+      const rotRad = state.simTime * p.rotSpeed;
+
+      mat4ComposePlanet(mModel, pos[0], pos[1], pos[2], tiltRad, rotRad, pR);
+      gl.uniformMatrix4fv(L.planet.u.uModel, false, mModel);
+      gl.bindTexture(gl.TEXTURE_2D, textures[p.shaderId]);
+
+      // Sun direction in planet-local coordinates for exact ring shadow on planet surface
+      const invLen = 1.0 / (Math.hypot(pos[0], pos[1], pos[2]) || 1);
+      worldDirToPlanetLocal(vSunDirLocal, -pos[0] * invLen, -pos[1] * invLen, -pos[2] * invLen, tiltRad, rotRad);
+      gl.uniform3fv(L.planet.u.uSunDirLocal, vSunDirLocal);
+
+      gl.uniform3fv(L.planet.u.uAtmoColor, p.atmoColor);
+      gl.uniform1f(L.planet.u.uAtmoStrength, p.atmoStrength);
+      gl.uniform1f(L.planet.u.uBumpStrength, (p.bump || 0) * qCfg.bump);
+      gl.uniform1f(L.planet.u.uIsEarth, p.id === 'earth' ? 1.0 : 0.0);
+      gl.uniform1f(L.planet.u.uHasRings, p.rings ? 1.0 : 0.0);
+      gl.uniform1f(L.planet.u.uRingInner, p.rings ? p.rings.inner : 0.0);
+      gl.uniform1f(L.planet.u.uRingOuter, p.rings ? p.rings.outer : 0.0);
+
+      gl.drawElements(gl.TRIANGLES, sphereMesh.count, gl.UNSIGNED_SHORT, 0);
+
+      // Orbiting Moons
+      if (state.showMoons && p.moons) {
+        const distMult = Math.max(1.0, state.planetScale);
+        for (let m = 0; m < p.moons.length; m++) {
+          const moon = p.moons[m];
+          const ang = state.simTime * moon.speed + m * 1.9;
+          const md = moon.dist * distMult;
+          const inc = moon.incl * DEG;
+          vMoonPos[0] = pos[0] + Math.cos(ang) * md;
+          vMoonPos[1] = pos[1] + Math.sin(ang) * md * Math.sin(inc);
+          vMoonPos[2] = pos[2] + Math.sin(ang) * md * Math.cos(inc);
+
+          mat4ComposePlanet(mModel, vMoonPos[0], vMoonPos[1], vMoonPos[2], 0.05, ang, moon.radius * state.planetScale);
+          gl.uniformMatrix4fv(L.planet.u.uModel, false, mModel);
+          gl.bindTexture(gl.TEXTURE_2D, textures[moon.shaderId]);
+          gl.uniform3f(L.planet.u.uAtmoColor, moon.color[0], moon.color[1], moon.color[2]);
+          gl.uniform1f(L.planet.u.uAtmoStrength, 0.05);
+          gl.uniform1f(L.planet.u.uBumpStrength, 0.7 * qCfg.bump);
+          gl.uniform1f(L.planet.u.uIsEarth, 0.0);
+          gl.uniform1f(L.planet.u.uHasRings, 0.0);
+          gl.drawElements(gl.TRIANGLES, sphereMesh.count, gl.UNSIGNED_SHORT, 0);
+        }
+      }
+    }
+
+    // 7. Translucent Pass: Outer Atmospheric Scattering Halos (Back-Face Additive Shell)
+    gl.enable(gl.BLEND);
+    gl.depthMask(false);
+    if (state.atmoIntensity > 0.02) {
+      gl.blendFunc(gl.SRC_ALPHA, gl.ONE);
+      gl.cullFace(gl.FRONT);
+      gl.useProgram(L.atmo.prog);
+      bindSphereAttribs(L.atmo.a.aPos, L.atmo.a.aNorm, -1);
+      gl.uniformMatrix4fv(L.atmo.u.uViewProj, false, viewProj);
+      gl.uniform3fv(L.atmo.u.uCamPos, eyePos);
+      gl.uniform3fv(L.atmo.u.uSunPos, vSunOrigin);
+
+      for (let i = 1; i < PLANETS.length; i++) {
+        const p = PLANETS[i];
+        if (p.atmoStrength < 0.2) continue;
+        const pos = state.positions[p.id];
+        const haloR = p.radius * state.planetScale * 1.135;
+        mat4ComposePlanet(mModel, pos[0], pos[1], pos[2], 0, 0, haloR);
+        gl.uniformMatrix4fv(L.atmo.u.uModel, false, mModel);
+        gl.uniform3fv(L.atmo.u.uAtmoColor, p.atmoColor);
+        gl.uniform1f(L.atmo.u.uIntensity, p.atmoStrength * state.atmoIntensity * 0.72);
+        gl.drawElements(gl.TRIANGLES, sphereMesh.count, gl.UNSIGNED_SHORT, 0);
+      }
+    }
+
+    // 8. Volumetric Solar Corona Billboard
+    gl.disable(gl.CULL_FACE);
+    gl.blendFunc(gl.SRC_ALPHA, gl.ONE);
+    gl.useProgram(L.corona.prog);
+    gl.bindBuffer(gl.ARRAY_BUFFER, quadVBO);
+    gl.enableVertexAttribArray(L.corona.a.aPos);
+    gl.vertexAttribPointer(L.corona.a.aPos, 2, gl.FLOAT, false, 0, 0);
+    gl.uniformMatrix4fv(L.corona.u.uViewProj, false, viewProj);
+    gl.uniform3fv(L.corona.u.uRight, camRight);
+    gl.uniform3fv(L.corona.u.uUp, camUp);
+    gl.uniform1f(L.corona.u.uSize, sunR * (2.6 + state.atmoIntensity * 0.55));
+    gl.uniform1f(L.corona.u.uTime, state.simTime);
+    gl.uniform1f(L.corona.u.uIntensity, 0.52 + state.atmoIntensity * 0.45);
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+
+    // 9. Planetary Rings (Saturn & Uranus) with Exact Shadow Cutout
+    gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+    gl.useProgram(L.rings.prog);
+    gl.uniformMatrix4fv(L.rings.u.uViewProj, false, viewProj);
+    gl.uniform1f(L.rings.u.uExposure, state.exposure);
+
+    for (const p of PLANETS) {
+      if (!p.rings) continue;
+      const mesh = ringMeshes[p.id];
+      const pos = state.positions[p.id];
+      const pR = p.radius * state.planetScale;
+      const tiltRad = p.tilt * DEG;
+      mat4ComposePlanet(mModel, pos[0], pos[1], pos[2], tiltRad, 0, pR);
+      gl.uniformMatrix4fv(L.rings.u.uModel, false, mModel);
+
+      const invLen = 1.0 / (Math.hypot(pos[0], pos[1], pos[2]) || 1);
+      worldDirToPlanetLocal(vSunDirLocal, -pos[0] * invLen, -pos[1] * invLen, -pos[2] * invLen, tiltRad, 0);
+      gl.uniform3fv(L.rings.u.uSunDirLocal, vSunDirLocal);
+      gl.uniform1f(L.rings.u.uStyle, p.rings.style);
+
+      gl.bindBuffer(gl.ARRAY_BUFFER, mesh.vbo);
+      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, mesh.ibo);
+      gl.enableVertexAttribArray(L.rings.a.aPos); gl.vertexAttribPointer(L.rings.a.aPos, 3, gl.FLOAT, false, 20, 0);
+      gl.enableVertexAttribArray(L.rings.a.aUv);  gl.vertexAttribPointer(L.rings.a.aUv, 2, gl.FLOAT, false, 20, 12);
+      gl.drawElements(gl.TRIANGLES, mesh.count, gl.UNSIGNED_SHORT, 0);
+    }
+
+    gl.depthMask(true);
+    gl.enable(gl.CULL_FACE);
+    gl.cullFace(gl.BACK);
+  }
+
+  /* =========================================================================
+     16. MAIN 60FPS ANIMATION LOOP + ADAPTIVE PERFORMANCE GUARD
+     ========================================================================= */
+  let lastFrame = performance.now();
+  let fpsAccum = 0, fpsFrames = 0, lowFpsStreak = 0;
+
+  function updateAdaptiveQuality(fps) {
+    const qCfg = QUALITY_CONFIGS[state.activeQuality];
+    document.getElementById('fpsText').textContent = `${Math.round(fps)} FPS · ${qCfg.label}`;
+    document.getElementById('fpsDot').style.background = fps >= 48 ? 'var(--ok)' : (fps >= 30 ? 'var(--warn)' : '#e05858');
+
+    if (state.qualityPreset !== 'auto') return;
+    if (fps < 36) {
+      lowFpsStreak++;
+      if (lowFpsStreak >= 2) {
+        lowFpsStreak = 0;
+        const order = ['eco', 'med', 'high', 'ultra'];
+        const idx = order.indexOf(state.activeQuality);
+        if (idx > 0) applyQuality(order[idx - 1]);
+      }
+    } else {
+      lowFpsStreak = 0;
+    }
+  }
+
+  function updatePlanetLabels() {
+    if (!state.showLabels || state.mode === 'vr') return;
+    for (const p of PLANETS) {
+      const el = labelEls[p.id];
+      const pos = state.positions[p.id];
+      const offsetY = p.radius * state.planetScale * 1.25 + 0.55;
+      projectPoint(tmpProj, pos[0], pos[1] + offsetY, pos[2], cam.vp, viewW, viewH);
+      if (tmpProj[2] <= 0.2 || tmpProj[0] < -60 || tmpProj[0] > viewW + 60 || tmpProj[1] < 48 || tmpProj[1] > viewH - 64) {
+        el.style.opacity = '0';
+        el.style.pointerEvents = 'none';
+      } else {
+        el.style.opacity = p.id === state.focusId ? '1' : '0.86';
+        el.style.pointerEvents = 'auto';
+        el.style.transform = `translate3d(${(tmpProj[0]).toFixed(1)}px, ${(tmpProj[1]).toFixed(1)}px, 0) translate(-50%, -100%)`;
+      }
+    }
+  }
+
+  function tick(now) {
+    requestAnimationFrame(tick);
+    const dt = Math.min((now - lastFrame) * 0.001, 0.05);
+    lastFrame = now;
+
+    // FPS measurement every 0.6s
+    fpsAccum += dt;
+    fpsFrames++;
+    if (fpsAccum >= 0.6) {
+      updateAdaptiveQuality(fpsFrames / fpsAccum);
+      fpsAccum = 0;
+      fpsFrames = 0;
+    }
+
+    // Advance orbital simulation
+    if (!state.paused) {
+      state.simTime += dt * state.timeSpeed;
+    }
+    if (state.autoDrift && !isDragging && activeTouches.size === 0 && !state.gyroEnabled) {
+      cam.targetYaw += dt * 0.032;
+    }
+
+    // Update all planetary orbital positions
+    for (const p of PLANETS) {
+      const angle = state.simTime * p.orbitSpeed * 0.35 + p.shaderId * 1.15;
+      computeOrbitPos(state.positions[p.id], p, angle);
+    }
+
+    // Smooth camera focus tracking
+    if (state.focusId === 'overview') {
+      cam.desiredFocus[0] = 0; cam.desiredFocus[1] = 0; cam.desiredFocus[2] = 0;
+    } else {
+      const fp = state.positions[state.focusId];
+      if (fp) { cam.desiredFocus[0] = fp[0]; cam.desiredFocus[1] = fp[1]; cam.desiredFocus[2] = fp[2]; }
+    }
+
+    const damp = 1 - Math.exp(-dt * 7.2);
+    cam.focusPos[0] = lerp(cam.focusPos[0], cam.desiredFocus[0], damp);
+    cam.focusPos[1] = lerp(cam.focusPos[1], cam.desiredFocus[1], damp);
+    cam.focusPos[2] = lerp(cam.focusPos[2], cam.desiredFocus[2], damp);
+    cam.yaw = lerp(cam.yaw, cam.targetYaw, damp);
+    cam.pitch = lerp(cam.pitch, cam.targetPitch, damp);
+    cam.dist = lerp(cam.dist, cam.targetDist, damp);
+
+    const effYaw = cam.yaw + (state.gyroEnabled ? state.gyroYaw : 0);
+    const effPitch = clamp(cam.pitch + (state.gyroEnabled ? state.gyroPitch : 0), -1.46, 1.46);
+
+    const cp = Math.cos(effPitch), sp = Math.sin(effPitch);
+    const cy = Math.cos(effYaw),   sy = Math.sin(effYaw);
+
+    cam.eye[0] = cam.focusPos[0] + cam.dist * cp * sy;
+    cam.eye[1] = cam.focusPos[1] + cam.dist * sp;
+    cam.eye[2] = cam.focusPos[2] + cam.dist * cp * cy;
+
+    // Camera basis vectors (Right & Up) for billboard corona and VR eye offset
+    cam.right[0] = cy; cam.right[1] = 0; cam.right[2] = -sy;
+    cam.up[0] = -sp * sy; cam.up[1] = cp; cam.up[2] = -sp * cy;
+
+    // Render WebGL (Mono or Stereoscopic VR Phone Side-by-Side)
+    const W = glCanvas.width, H = glCanvas.height;
+    gl.clearColor(0.01, 0.015, 0.03, 1.0);
+
+    if (state.mode === 'vr') {
+      const halfW = W >> 1;
+      const aspect = halfW / Math.max(H, 1);
+      const fovRad = state.vrFov * DEG;
+      const near = 0.18, far = 950;
+      const eyeSep = (state.vrIpd / 1000) * Math.max(0.45, cam.dist * 0.028);
+      const frustumShift = (eyeSep * near) / Math.max(cam.dist, 2.0);
+
+      gl.enable(gl.SCISSOR_TEST);
+
+      // Left Eye
+      cam.eyeL[0] = cam.eye[0] - cam.right[0] * eyeSep;
+      cam.eyeL[1] = cam.eye[1] - cam.right[1] * eyeSep;
+      cam.eyeL[2] = cam.eye[2] - cam.right[2] * eyeSep;
+      gl.viewport(0, 0, halfW, H);
+      gl.scissor(0, 0, halfW, H);
+      gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+      mat4PerspectiveOffAxis(cam.proj, fovRad, aspect, near, far, -frustumShift);
+      mat4LookAt(cam.view, cam.eyeL, cam.focusPos, cam.up);
+      mat4Mul(cam.vp, cam.proj, cam.view);
+      renderEye(cam.eyeL, cam.vp, cam.right, cam.up, halfW, H);
+
+      // Right Eye
+      cam.eyeR[0] = cam.eye[0] + cam.right[0] * eyeSep;
+      cam.eyeR[1] = cam.eye[1] + cam.right[1] * eyeSep;
+      cam.eyeR[2] = cam.eye[2] + cam.right[2] * eyeSep;
+      gl.viewport(halfW, 0, W - halfW, H);
+      gl.scissor(halfW, 0, W - halfW, H);
+      gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+      mat4PerspectiveOffAxis(cam.proj, fovRad, aspect, near, far, frustumShift);
+      mat4LookAt(cam.view, cam.eyeR, cam.focusPos, cam.up);
+      mat4Mul(cam.vp, cam.proj, cam.view);
+      renderEye(cam.eyeR, cam.vp, cam.right, cam.up, W - halfW, H);
+
+      gl.disable(gl.SCISSOR_TEST);
+    } else {
+      const aspect = W / Math.max(H, 1);
+      const fovRad = (state.mode === 'phone' ? 58 : 48) * DEG;
+      gl.viewport(0, 0, W, H);
+      gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+      mat4PerspectiveOffAxis(cam.proj, fovRad, aspect, 0.18, 950, 0);
+      mat4LookAt(cam.view, cam.eye, cam.focusPos, cam.up);
+      mat4Mul(cam.vp, cam.proj, cam.view);
+      renderEye(cam.eye, cam.vp, cam.right, cam.up, W, H);
+    }
+
+    // Update projected 3D labels, CV camera finger tracking, and 2D touch rings
+    updatePlanetLabels();
+    processCameraCV(now);
+    renderFingerOverlay();
+  }
+
+  requestAnimationFrame(tick);
+})();
+</script>
+</body>
+</html>
